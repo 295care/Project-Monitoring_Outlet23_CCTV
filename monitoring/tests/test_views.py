@@ -1,0 +1,148 @@
+from io import StringIO
+from pathlib import Path
+
+from django.contrib.auth.models import Group, User
+from django.core.cache import cache
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from monitoring.models import AuditLog, NvrRecord, Site
+from monitoring.roles import ADMIN, OPERATOR
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sites.csv"
+
+
+@override_settings(STATUS_SOURCE="sample", SAMPLE_PROMETHEUS_DOWN=False)
+class ViewTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.operator = User.objects.create_user("op", password="x-pass-12345")
+        self.operator.groups.add(Group.objects.create(name=OPERATOR))
+        self.admin = User.objects.create_user("adm", password="x-pass-12345")
+        self.admin.groups.add(Group.objects.create(name=ADMIN))
+        self.nobody = User.objects.create_user("nobody", password="x-pass-12345")
+        call_command("load_sample_data", stdout=StringIO())
+
+    def test_login_required(self):
+        r = self.client.get(reverse("dashboard"))
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(reverse("login"), r["Location"])
+
+    def test_user_without_role_forbidden(self):
+        self.client.force_login(self.nobody)
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 403)
+
+    def test_operator_sees_dashboard_not_sites(self):
+        self.client.force_login(self.operator)
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("wall")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("site_list")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("site_create")).status_code, 403)
+
+    def test_status_api_counts(self):
+        self.client.force_login(self.operator)
+        data = self.client.get(reverse("status_api")).json()
+        c = data["counts"]
+        active = Site.objects.filter(is_active=True).count()
+        self.assertEqual(c["online"] + c["offline"] + c["unknown"], active)
+        self.assertEqual(c["total"], active)
+        self.assertEqual(c["inactive"], Site.objects.filter(is_active=False).count())
+        self.assertGreater(c["offline"], 0)
+        for row in data["sites"]:
+            self.assertEqual(row["live_view_url"] is not None, row["status"] == "online")
+            if row["live_view_url"]:
+                self.assertNotIn("@", row["live_view_url"])
+
+    def test_admin_creates_site(self):
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("site_create"), {
+            "name": "Uji Baru", "router_number": 160, "nvr_host": "17.16.5.100", "nvr_port": 80,
+            "nvr_sn": "uji 160", "camera_count": 3, "channel_capacity": 4, "is_active": "on",
+        })
+        site = Site.objects.get(router_number=160)
+        self.assertRedirects(r, reverse("site_detail", args=[site.pk]))
+        self.assertEqual(site.site_id, "S23-160")
+        self.assertEqual(site.nvr_sn, "UJI160")
+        self.assertTrue(AuditLog.objects.filter(site=site, action="create", user=self.admin).exists())
+        self.assertEqual(site.nvr_history.count(), 1)
+        cache.clear()
+        data = self.client.get(reverse("status_api")).json()
+        row = next(s for s in data["sites"] if s["router"] == 160)
+        self.assertEqual(row["status"], "unknown")
+
+    def test_create_rejects_duplicate_target_and_bad_network(self):
+        self.client.force_login(self.admin)
+        existing = Site.objects.first()
+        r = self.client.post(reverse("site_create"), {
+            "name": "Ganda", "router_number": 170, "nvr_host": existing.nvr_host, "nvr_port": existing.nvr_port,
+            "is_active": "on",
+        })
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "sudah dipakai")
+        r = self.client.post(reverse("site_create"), {
+            "name": "Luar", "router_number": 171, "nvr_host": "8.8.8.8", "nvr_port": 80, "is_active": "on",
+        })
+        self.assertContains(r, "di luar jaringan")
+        self.assertFalse(Site.objects.filter(router_number__in=[170, 171]).exists())
+
+    def test_edit_cannot_change_sn_and_logs_changes(self):
+        self.client.force_login(self.admin)
+        site = Site.objects.exclude(nvr_sn="").first()
+        old_sn = site.nvr_sn
+        r = self.client.post(reverse("site_edit", args=[site.pk]), {
+            "name": "Nama Baru", "router_number": site.router_number, "nvr_host": site.nvr_host,
+            "nvr_port": site.nvr_port, "nvr_sn": "COBA-GANTI", "camera_count": site.camera_count,
+            "channel_capacity": site.channel_capacity, "is_active": "on",
+        })
+        self.assertEqual(r.status_code, 302)
+        site.refresh_from_db()
+        self.assertEqual(site.name, "Nama Baru")
+        self.assertEqual(site.nvr_sn, old_sn)
+        log = AuditLog.objects.get(site=site, action="update")
+        self.assertIn("name", log.changes)
+
+    def test_swap_nvr(self):
+        self.client.force_login(self.admin)
+        site = Site.objects.exclude(nvr_sn="").first()
+        old_sn = site.nvr_sn
+        r = self.client.post(reverse("site_swap_nvr", args=[site.pk]), {
+            "sn": "BARU0001", "channel_capacity": 8, "camera_count": 6, "reason": "kapasitas", "note": "tambah 2 kamera",
+        })
+        self.assertEqual(r.status_code, 302)
+        site.refresh_from_db()
+        self.assertEqual((site.nvr_sn, site.channel_capacity, site.camera_count), ("BARU0001", 8, 6))
+        old = NvrRecord.objects.get(site=site, sn=old_sn)
+        self.assertIsNotNone(old.removed_at)
+        self.assertTrue(AuditLog.objects.filter(site=site, action="nvr_swap").exists())
+
+    def test_swap_rejects_sn_of_other_site_and_overcapacity(self):
+        self.client.force_login(self.admin)
+        a, b = Site.objects.exclude(nvr_sn="")[:2]
+        r = self.client.post(reverse("site_swap_nvr", args=[a.pk]), {
+            "sn": b.nvr_sn, "channel_capacity": 4, "camera_count": 9, "reason": "rusak",
+        })
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, "sudah terpasang", status_code=400)
+        self.assertContains(r, "melebihi kapasitas", status_code=400)
+
+
+class ImportTests(TestCase):
+    def test_dry_run_does_not_save(self):
+        out = StringIO()
+        call_command("import_sites", str(FIXTURE), stdout=out)
+        self.assertEqual(Site.objects.count(), 0)
+        self.assertIn("SIMULASI", out.getvalue())
+
+    def test_commit(self):
+        out = StringIO()
+        call_command("import_sites", str(FIXTURE), "--commit", stdout=out)
+        text = out.getvalue()
+        self.assertEqual(Site.objects.count(), 4)  # router 4 di luar jaringan dilewati
+        self.assertIn("baris 5 R4: dilewati", text)
+        self.assertEqual(Site.objects.get(router_number=3).nvr_sn, "")  # SN ganda dikosongkan
+        self.assertFalse(Site.objects.get(router_number=5).is_active)
+        # impor ulang mencocokkan lewat ID site, bukan nama
+        call_command("import_sites", str(FIXTURE), "--commit", stdout=StringIO())
+        self.assertEqual(Site.objects.count(), 4)
+        self.assertEqual(Site.objects.filter(name="Contoh Satu").count(), 2)

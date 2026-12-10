@@ -1,0 +1,48 @@
+{% extends "monitoring/base.html" %}
+{% block title %}{% if site %}Edit {{ site }}{% else %}Tambah site{% endif %}{% endblock %}
+{% block content %}
+<div>
+  <p class="small"><a href="{% url 'site_list' %}">← Kelola Site</a></p>
+  <h1>{% if site %}Edit site · {{ site.name }} <span class="m muted" style="font-size:16px">R{{ site.router_number }} · {{ site.site_id }}</span>{% else %}Tambah site{% endif %}</h1>
+</div>
+<div class="cols">
+  <section>
+    <form method="post" class="f box" novalidate>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% include "monitoring/_field.html" with field=form.name %}
+      <div class="row">
+        {% include "monitoring/_field.html" with field=form.router_number %}
+        {% include "monitoring/_field.html" with field=form.nvr_host %}
+        {% include "monitoring/_field.html" with field=form.nvr_port %}
+      </div>
+      <div class="row">
+        {% include "monitoring/_field.html" with field=form.nvr_sn %}
+        {% include "monitoring/_field.html" with field=form.camera_count %}
+        {% include "monitoring/_field.html" with field=form.channel_capacity %}
+      </div>
+      {% include "monitoring/_field.html" with field=form.notes %}
+      {% include "monitoring/_field.html" with field=form.is_active %}
+      {% include "monitoring/_field.html" with field=form.inactive_reason %}
+      <p class="help">Jaringan yang disetujui: <span class="m">{{ networks }}</span>. Jangan isi username atau password NVR di mana pun.</p>
+      <div style="display:flex;gap:8px">
+        <button class="btn primary" type="submit">{% if site %}Simpan perubahan{% else %}Simpan site{% endif %}</button>
+        <a class="btn" href="{% if site %}{% url 'site_detail' site.pk %}{% else %}{% url 'site_list' %}{% endif %}">Batal</a>
+      </div>
+      {% if not site %}<p class="help">Site baru tampil sebagai Belum terverifikasi sampai probe pertama menghasilkan data.</p>{% endif %}
+    </form>
+  </section>
+  <aside>
+    <section class="box small" style="color:#c3cdd9">
+      <h2 class="panel-title">Catatan</h2>
+      <ul class="list">
+        <li style="display:block">ID site dibuat otomatis dari nomor router (S23-xxx) dan tidak berubah.</li>
+        <li style="display:block">Alamat web NVR + port tidak boleh dipakai dua site.</li>
+        <li style="display:block">SN NVR tidak boleh terpasang di dua site. Setelah site tersimpan, SN diganti lewat <em>Ganti NVR</em>.</li>
+        <li style="display:block">Jumlah kamera tidak boleh melebihi kapasitas kanal.</li>
+        <li style="display:block">Tahap ini belum menulis daftar target Prometheus. Sinkronisasi dikerjakan di tahap 3.</li>
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}

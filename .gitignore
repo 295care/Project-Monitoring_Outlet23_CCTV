@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+db.sqlite3
+*.sqlite3
+staticfiles/
+.env
+# Data asli outlet tidak boleh masuk repository
+data/
+*.csv
+!monitoring/tests/fixtures/*.csv

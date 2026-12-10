@@ -1,0 +1,3 @@
+<label{% if field.field.widget.input_type == "checkbox" %} class="check"{% endif %}>{% if field.field.widget.input_type == "checkbox" %}{{ field }} {{ field.label }}{% else %}{{ field.label }}{{ field }}{% endif %}
+{% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+{{ field.errors }}</label>

@@ -1,0 +1,69 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Kelola Site{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <h1>Kelola Site</h1>
+    <p class="sub">Inventaris dan pengaturan outlet. Status online/offline tetap dari Prometheus. Password NVR tidak disimpan di sini.</p>
+  </div>
+  <a class="btn primary" href="{% url 'site_create' %}">+ Tambah site</a>
+</div>
+
+<div class="cols">
+  <section aria-labelledby="inv">
+    <div class="toolbar" style="justify-content:space-between">
+      <h2 id="inv">Inventaris site <span class="m muted small">{{ sites|length }} dari {{ total }}</span></h2>
+      <form method="get" class="search" role="search" style="max-width:360px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input type="search" name="q" value="{{ q }}" placeholder="Cari outlet, router, SN, atau IP" aria-label="Cari outlet, router, SN, atau IP">
+      </form>
+    </div>
+    <div class="tablewrap">
+      <table class="t">
+        <thead><tr>
+          <th scope="col">ID site</th><th scope="col">Outlet</th><th scope="col">Router</th>
+          <th scope="col">Web NVR</th><th scope="col">Kamera</th><th scope="col">SN NVR</th><th scope="col">Aksi</th>
+        </tr></thead>
+        <tbody>
+        {% for s in sites %}
+          <tr>
+            <td class="m small">{{ s.site_id }}</td>
+            <th scope="row">{{ s.name|default:"(tanpa nama)" }}
+              {% if not s.is_active %}<div><span class="st-ina">NONAKTIF</span> <span class="tiny muted">{{ s.inactive_reason }}</span></div>
+              {% elif s.notes %}<div class="tiny muted">{{ s.notes }}</div>{% endif %}
+            </th>
+            <td class="m">{{ s.router_number }}</td>
+            <td class="m small">{{ s.target }}</td>
+            <td class="m{% if s.is_near_full %} warn{% endif %}">{% if s.camera_count is not None %}{{ s.camera_count }}{% if s.channel_capacity %}/{{ s.channel_capacity }}{% endif %}{% else %}<span class="faint">—</span>{% endif %}</td>
+            <td class="m small{% if not s.nvr_sn %} warn{% endif %}">{{ s.nvr_sn|default:"belum diisi" }}</td>
+            <td style="white-space:nowrap">
+              <a class="btn small" href="{% url 'site_edit' s.pk %}">Edit</a>
+              <a class="btn small" href="{% url 'site_detail' s.pk %}">NVR &amp; riwayat</a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="empty">Tidak ada site yang cocok.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside>
+    <section class="box">
+      <h2 class="panel-title">Perlu dicek</h2>
+      {% if findings %}
+      <ul class="list small" style="color:#c3cdd9">{% for f in findings %}<li style="display:block">{{ f }}</li>{% endfor %}</ul>
+      {% else %}<p class="small muted">Tidak ada temuan.</p>{% endif %}
+    </section>
+    <section class="box">
+      <h2 class="panel-title">Audit log</h2>
+      <ul class="list small">
+      {% for l in audit %}
+        <li style="display:block"><span class="m muted">{{ l.at|date:"d M H.i" }}</span> · <strong>{{ l.user.get_username|default:"sistem" }}</strong><div style="color:#c3cdd9">{{ l.summary }}</div></li>
+      {% empty %}<li class="muted" style="display:block">Belum ada perubahan.</li>{% endfor %}
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}

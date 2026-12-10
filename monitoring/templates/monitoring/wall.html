@@ -1,0 +1,37 @@
+{% extends "monitoring/base.html" %}
+{% load static %}
+{% block title %}Mode layar TV{% endblock %}
+{% block bodyclass %}wall{% endblock %}
+{% block header %}
+<header class="wall-hdr" id="hdr">
+  <div>
+    <div class="wall-title">MONITORING CCTV 23</div>
+    <div class="wall-clock m"><span id="clock">–</span> <span class="muted" style="font-size:22px">WIB</span></div>
+  </div>
+  <div class="wall-off"><span class="n m" id="n-offline">–</span><span class="l">OUTLET<br>OFFLINE</span></div>
+  <div class="wall-on">
+    <div class="a m"><span id="n-online">–</span><span class="muted" style="font-size:22px">/<span id="n-total">–</span></span> <span style="font-size:20px;color:#c3cdd9"><span id="pct">–</span>% online</span></div>
+    <div class="b m"><span id="n-unknown">–</span> belum terverifikasi</div>
+  </div>
+</header>
+{% endblock %}
+{% block banner %}
+<div class="banner" role="alert" id="banner" hidden><div><strong>Koneksi ke Prometheus terputus.</strong> <span id="banner-text"></span></div></div>
+{% endblock %}
+{% block content %}
+<table class="w" id="wall-table">
+  <thead><tr><th scope="col">OUTLET</th><th scope="col">ROUTER</th><th scope="col">SN NVR</th><th scope="col">SEJAK</th><th scope="col">DURASI</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div class="wall-calm" id="calm" hidden>Semua outlet merespons</div>
+<footer class="m">
+  <span id="fresh-text">Memuat data…</span>
+  <span id="recovered-line"></span>
+  <a href="{% url 'dashboard' %}">Keluar mode TV</a>
+</footer>
+{% endblock %}
+{% block scripts %}
+<script>window.STATUS_URL = "{% url 'status_api' %}";</script>
+<script src="{% static 'monitoring/common.js' %}"></script>
+<script src="{% static 'monitoring/wall.js' %}"></script>
+{% endblock %}

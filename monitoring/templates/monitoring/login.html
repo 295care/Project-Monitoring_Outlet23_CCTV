@@ -1,0 +1,18 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Masuk{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<form method="post" class="login f" aria-labelledby="lt">
+  {% csrf_token %}
+  <div>
+    <div class="cap">Monitoring CCTV 23 · CMS Outlet 23</div>
+    <h1 id="lt" style="margin-top:6px">Masuk</h1>
+    <p class="sub">Gunakan akun pribadi Anda. Akun dibuat oleh admin.</p>
+  </div>
+  {% if form.errors %}<ul class="errorlist"><li>Nama pengguna atau kata sandi salah.</li></ul>{% endif %}
+  <label>Nama pengguna <input type="text" name="username" autocomplete="username" required autofocus></label>
+  <label>Kata sandi <input type="password" name="password" autocomplete="current-password" required></label>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="btn primary" type="submit" style="justify-content:center">Masuk</button>
+</form>
+{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "monitoring/base.html" %}
+{% block title %}{{ site }}{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <p class="small" style="margin:0 0 6px"><a href="{% url 'site_list' %}">← Kelola Site</a></p>
+    <h1>{{ site.name }} <span class="m muted" style="font-size:16px">R{{ site.router_number }} · {{ site.site_id }}</span></h1>
+    {% if not site.is_active %}<p class="sub"><span class="st-ina">NONAKTIF</span> {{ site.inactive_reason }}</p>{% endif %}
+  </div>
+  <a class="btn" href="{% url 'site_edit' site.pk %}">Edit site</a>
+</div>
+<div class="cols">
+  <section>
+    <div class="box">
+      <h2 class="panel-title">NVR terpasang</h2>
+      <dl class="kv m" style="margin:10px 0 0">
+        <dt>SN</dt><dd class="{% if not site.nvr_sn %}warn{% endif %}">{{ site.nvr_sn|default:"belum diisi" }}</dd>
+        <dt>Kamera / kanal</dt><dd class="{% if site.is_near_full %}warn{% endif %}">{{ site.camera_count|default_if_none:"—" }} / {{ site.channel_capacity|default_if_none:"—" }}</dd>
+        <dt>Web NVR</dt><dd>{{ site.target }}</dd>
+        {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
+      </dl>
+    </div>
+    <div class="box">
+      <h2 class="panel-title">Riwayat NVR</h2>
+      <div class="tablewrap" style="margin-top:8px">
+        <table class="t">
+          <thead><tr><th scope="col">SN</th><th scope="col">Kanal</th><th scope="col">Kamera</th><th scope="col">Periode</th><th scope="col">Alasan</th><th scope="col">Oleh</th></tr></thead>
+          <tbody>
+          {% for h in history %}
+            <tr>
+              <td class="m">{{ h.sn|default:"—" }}</td>
+              <td class="m">{{ h.channel_capacity|default_if_none:"—" }}</td>
+              <td class="m">{{ h.camera_count|default_if_none:"—" }}</td>
+              <td class="m small">{{ h.installed_at|date:"d M Y" }} – {% if h.removed_at %}{{ h.removed_at|date:"d M Y" }}{% else %}<span style="color:#4fd18b">sekarang</span>{% endif %}</td>
+              <td class="small">{{ h.get_reason_display }}{% if h.note %}<div class="tiny muted">{{ h.note }}</div>{% endif %}</td>
+              <td class="small muted">{{ h.recorded_by.get_username|default:"impor" }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="6" class="empty">Belum ada riwayat.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="box">
+      <h2 class="panel-title">Audit log site ini</h2>
+      <ul class="list small">
+      {% for l in audit %}
+        <li style="display:block"><span class="m muted">{{ l.at|date:"d M Y H.i" }}</span> · <strong>{{ l.user.get_username|default:"sistem" }}</strong><div style="color:#c3cdd9">{{ l.summary }}</div></li>
+      {% empty %}<li class="muted" style="display:block">Belum ada perubahan.</li>{% endfor %}
+      </ul>
+    </div>
+  </section>
+  <aside>
+    <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f box" novalidate>
+      {% csrf_token %}
+      <h2 class="panel-title">Catat pergantian NVR</h2>
+      <p class="help" style="margin:0">Dipakai saat NVR diganti, misalnya kamera ditambah melebihi kapasitas kanal. SN lama masuk riwayat.</p>
+      {% include "monitoring/_field.html" with field=swap_form.sn %}
+      <div class="row">
+        {% include "monitoring/_field.html" with field=swap_form.channel_capacity %}
+        {% include "monitoring/_field.html" with field=swap_form.camera_count %}
+      </div>
+      {% include "monitoring/_field.html" with field=swap_form.reason %}
+      {% include "monitoring/_field.html" with field=swap_form.note %}
+      <button class="btn primary" type="submit">Simpan pergantian</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

@@ -154,10 +154,15 @@ PROMETHEUS = {
     # Interval scrape. Data lebih tua dari 2x interval dianggap kedaluwarsa.
     "SCRAPE_INTERVAL": env_int("PROMETHEUS_SCRAPE_INTERVAL", 60),
     "STALE_FACTOR": float(env("PROMETHEUS_STALE_FACTOR", "2")),
-    # Nama alert gangguan NVR untuk kolom "Sejak" (ALERTS_FOR_STATE).
-    "ALERT_NAME": env("PROMETHEUS_ALERT_NAME", ""),
+    # Nama alert gangguan NVR untuk kolom "Sejak" (activeAt dari /api/v1/alerts).
+    # Boleh lebih dari satu, dipisah koma. PROMETHEUS_ALERT_NAME lama tetap dibaca.
+    "ALERT_NAMES": env_list("PROMETHEUS_ALERT_NAMES", env("PROMETHEUS_ALERT_NAME", "")),
     # Label yang berisi ID site, jika file_sd sudah memakainya.
     "SITE_ID_LABEL": env("PROMETHEUS_SITE_ID_LABEL", "site_id"),
+    # Label nomor router di target (cadangan pencocokan jika alamat berbeda), mis. "router".
+    "ROUTER_LABEL": env("PROMETHEUS_ROUTER_LABEL", ""),
+    # Label pengelompokan jumlah target, mis. "mode" untuk alert/observe.
+    "GROUP_LABEL": env("PROMETHEUS_GROUP_LABEL", ""),
 }
 
 if STATUS_SOURCE == "prometheus" and not PROMETHEUS["URL"]:

@@ -94,8 +94,17 @@ def dashboard_payload(now=None):
         for s in sites if s.is_near_full and s.is_active
     ]
 
+    t = snap.targets
+    targets = None
+    if t is not None:
+        targets = {
+            "total": t.total, "by_group": t.by_group, "matched": t.matched,
+            "unmatched": len(t.unmatched), "sites_without_target": t.sites_without_target,
+        }
+
     return {
         "source": snap.source,
+        "targets": targets,
         "reachable": snap.reachable,
         "error": snap.error,
         "checked_at": snap.checked_at.isoformat() if snap.checked_at else None,
@@ -164,3 +173,22 @@ def swap_nvr(site, user, sn, capacity, cameras, reason, note=""):
         f"Ganti NVR {site}: {old['sn'] or 'tanpa SN'} → {sn} ({capacity} ch). {reason_label}",
         {"before": old, "after": {"sn": sn, "cap": capacity, "cams": cameras}, "reason": reason},
     )
+
+
+def target_findings(snap, limit=10):
+    """Selisih antara target di Prometheus dan inventaris (untuk admin)."""
+    t = snap.targets
+    if t is None or snap.source != "prometheus":
+        return []
+    out = []
+    groups = ", ".join(f"{n} {g}" for g, n in sorted(t.by_group.items()))
+    out.append(f"Prometheus memiliki {t.total} target web NVR" + (f" ({groups})" if groups else "")
+               + f"; {t.matched} cocok dengan inventaris.")
+    if t.unmatched:
+        sample = ", ".join(t.unmatched[:limit])
+        more = f" dan {len(t.unmatched) - limit} lainnya" if len(t.unmatched) > limit else ""
+        out.append(f"{len(t.unmatched)} target di Prometheus belum ada di inventaris: {sample}{more}.")
+    if t.sites_without_target:
+        out.append(f"{t.sites_without_target} site aktif di inventaris tidak punya target di Prometheus "
+                   "(tampil Belum terverifikasi).")
+    return out

@@ -146,3 +146,43 @@ class ImportTests(TestCase):
         call_command("import_sites", str(FIXTURE), "--commit", stdout=StringIO())
         self.assertEqual(Site.objects.count(), 4)
         self.assertEqual(Site.objects.filter(name="Contoh Satu").count(), 2)
+
+
+class PrometheusViewTests(TestCase):
+    """Dashboard dan Kelola Site saat sumber status Prometheus (dengan klien tiruan)."""
+
+    def setUp(self):
+        from unittest import mock
+
+        from monitoring import status as st
+        from monitoring.tests.test_status import CFG, FakeClient, vec
+
+        cache.clear()
+        self.admin = User.objects.create_user("adm", password="x-pass-12345")
+        self.admin.groups.add(Group.objects.create(name=ADMIN))
+        Site.objects.create(site_id="S23-001", name="A", router_number=1, nvr_host="192.168.31.100")
+        Site.objects.create(site_id="S23-002", name="B", router_number=2, nvr_host="192.168.32.100")
+        client = FakeClient({"probe_success": [
+            vec("http://192.168.31.100", "1", mode="alert"), vec("http://10.1.1.1", "1", mode="observe"),
+        ]})
+        source = st.PrometheusSource(client=client, cfg=CFG)
+        patcher = mock.patch.object(st, "get_source", return_value=source)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(cache.clear)
+
+    def test_payload_targets(self):
+        self.client.force_login(self.admin)
+        data = self.client.get(reverse("status_api")).json()
+        self.assertEqual(data["source"], "prometheus")
+        self.assertEqual(data["targets"]["total"], 2)
+        self.assertEqual(data["targets"]["by_group"], {"alert": 1, "observe": 1})
+        self.assertEqual(data["targets"]["unmatched"], 1)
+        self.assertNotIn("10.1.1.1", str(data["targets"]))  # alamat hanya untuk admin di Kelola Site
+
+    def test_site_list_shows_target_findings(self):
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse("site_list")).content.decode()
+        self.assertIn("Prometheus memiliki 2 target web NVR (1 alert, 1 observe)", html)
+        self.assertIn("http://10.1.1.1", html)
+        self.assertIn("1 site aktif di inventaris tidak punya target", html)

@@ -108,9 +108,15 @@
 
   function issueBadges(s) {
     if (!s.issues || !s.issues.length) return null;
-    return el("span", { cls: "q-badges" }, s.issues.map(function (i) {
+    var shown = s.issues.slice(0, 2).map(function (i) {
       return el("span", { cls: "q-badge " + i.level, title: i.detail, text: i.label });
-    }));
+    });
+    var rest = s.issues.slice(2);
+    if (rest.length) {
+      shown.push(el("span", { cls: "q-badge more", text: "+" + rest.length,
+        title: rest.map(function (i) { return i.label + ": " + i.detail; }).join("\n") }));
+    }
+    return el("span", { cls: "q-badges" }, shown);
   }
 
   function row(s, th) {

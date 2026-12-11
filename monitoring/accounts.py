@@ -32,7 +32,11 @@ class LockingAuthenticationForm(AuthenticationForm):
 
     def clean(self):
         username = (self.cleaned_data.get("username") or "").strip()
-        user = get_user_model().objects.filter(username=username).first() if username else None
+        # Login tidak membedakan huruf besar/kecil: "fathiakmal" = "Fathiakmal".
+        user = (get_user_model().objects.filter(username__iexact=username).order_by("pk").first()
+                if username else None)
+        if user:
+            self.cleaned_data["username"] = user.get_username()
         sec = UserSecurity.for_user(user) if user else None
         if sec and sec.is_locked():
             until = timezone.localtime(sec.locked_until)

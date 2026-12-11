@@ -139,11 +139,7 @@ class UserAddForm(forms.Form):
     from .roles import ROLES
 
     full_name = forms.CharField(label="Nama lengkap", max_length=150)
-    username = forms.RegexField(
-        label="Username", regex=r"^[a-z0-9._]{3,30}$",
-        help_text="Huruf kecil, angka, titik, atau garis bawah.",
-        error_messages={"invalid": "Username 3–30 karakter: huruf kecil, angka, titik, atau garis bawah."},
-    )
+    username = forms.CharField(label="Username", max_length=150)
     role = forms.ChoiceField(label="Role", choices=ROLES, initial="Viewer")
 
     def clean_full_name(self):
@@ -155,7 +151,10 @@ class UserAddForm(forms.Form):
     def clean_username(self):
         from django.contrib.auth import get_user_model
 
-        un = self.cleaned_data["username"].strip().lower()
+        # Bebas, huruf besar/kecil dipertahankan; unik tanpa membedakan besar/kecil.
+        un = self.cleaned_data["username"].strip()
+        if not un:
+            raise ValidationError("Isi username.")
         if get_user_model().objects.filter(username__iexact=un).exists():
             raise ValidationError(f"Username {un} sudah dipakai.")
         return un

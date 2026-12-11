@@ -5,9 +5,16 @@
   <div>
     <p class="small" style="margin:0 0 6px"><a href="{% url 'site_list' %}">← Kelola Site</a></p>
     <h1>{{ site.name }} <span class="m muted" style="font-size:16px">R{{ site.router_number }} · {{ site.site_id }}</span></h1>
-    {% if not site.is_active %}<p class="sub"><span class="st-ina">NONAKTIF</span> {{ site.inactive_reason }}</p>{% endif %}
+    {% if site.is_archived %}<p class="sub"><span class="st-ina">DITUTUP PERMANEN</span> {{ site.closed_on|date:"d M Y" }} · {{ site.closed_reason_label }}{% if site.closed_note %} · {{ site.closed_note }}{% endif %} · oleh {{ site.closed_by.get_username|default:"—" }}</p>
+    {% elif not site.is_active %}<p class="sub"><span class="st-ina">NONAKTIF</span> {{ site.inactive_reason }}</p>{% endif %}
   </div>
-  <a class="btn" href="{% url 'site_edit' site.pk %}">Edit site</a>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+  {% if site.is_archived %}
+    {% if user_is_admin %}<form method="post" action="{% url 'site_restore' site.pk %}">{% csrf_token %}<button class="btn primary" type="submit">Pulihkan site</button></form>{% endif %}
+  {% else %}
+    <a class="btn" href="{% url 'site_edit' site.pk %}">Edit site</a>
+  {% endif %}
+  </div>
 </div>
 <div class="cols">
   <section>
@@ -42,6 +49,15 @@
       </div>
     </div>
     <div class="box">
+      <h2 class="panel-title">Riwayat catatan offline</h2>
+      <ul class="list small">
+      {% for n in notes %}
+        <li style="display:block"><strong>{{ n.reason }}</strong>{% if n.text %} · {{ n.text }}{% endif %}
+          <div class="tiny muted">{{ n.by }} · {{ n.at_label }} · tinjau {{ n.review_label }}{% if n.open %} · <span style="color:#c7cffd">aktif</span>{% else %} · {{ n.closed_label }}{% endif %}</div></li>
+      {% empty %}<li class="muted" style="display:block">Belum ada catatan offline.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="box">
       <h2 class="panel-title">Audit log site ini</h2>
       <ul class="list small">
       {% for l in audit %}
@@ -51,6 +67,7 @@
     </div>
   </section>
   <aside>
+    {% if not site.is_archived %}
     <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f box" novalidate>
       {% csrf_token %}
       <h2 class="panel-title">Catat pergantian NVR</h2>
@@ -64,6 +81,30 @@
       {% include "monitoring/_field.html" with field=swap_form.note %}
       <button class="btn primary" type="submit">Simpan pergantian</button>
     </form>
+    {% if user_is_admin %}
+    <form method="post" action="{% url 'site_close' site.pk %}" class="f box" novalidate id="tutup">
+      {% csrf_token %}
+      <h2 class="panel-title">Tutup permanen</h2>
+      <p class="help" style="margin:0">Untuk outlet yang sudah berhenti beroperasi. Site keluar dari target Prometheus dan tidak dihitung di dashboard. SN NVR, riwayat, dan catatan tetap tersimpan di tab Arsip dan bisa dipulihkan.</p>
+      {% if close_form.non_field_errors %}{{ close_form.non_field_errors }}{% endif %}
+      {% include "monitoring/_field.html" with field=close_form.reason %}
+      {% include "monitoring/_field.html" with field=close_form.closed_on %}
+      {% include "monitoring/_field.html" with field=close_form.note %}
+      {% include "monitoring/_field.html" with field=close_form.confirm %}
+      <button class="btn danger" type="submit">Tutup permanen</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if user_is_admin and can_delete %}
+    <details class="box">
+      <summary class="small">Salah input? Hapus permanen</summary>
+      <form method="post" action="{% url 'site_delete' site.pk %}" class="f" style="margin-top:8px">{% csrf_token %}
+        <p class="help" style="margin:0">Hanya untuk site salah input yang belum punya riwayat. Data tidak bisa dikembalikan.</p>
+        <label class="small">Ketik nomor router <span class="m">{{ site.router_number }}</span> untuk konfirmasi <input name="confirm_router" class="m" inputmode="numeric" autocomplete="off" required></label>
+        <button class="btn danger" type="submit">Hapus permanen</button>
+      </form>
+    </details>
+    {% endif %}
   </aside>
 </div>
 {% endblock %}

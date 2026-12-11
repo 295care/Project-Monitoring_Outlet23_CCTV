@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from monitoring.models import AuditLog, NvrRecord, Site
-from monitoring.roles import ADMIN, OPERATOR
+from monitoring.roles import ADMIN, OPERATOR, VIEWER
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sites.csv"
 
@@ -18,9 +18,11 @@ class ViewTests(TestCase):
     def setUp(self):
         cache.clear()
         self.operator = User.objects.create_user("op", password="x-pass-12345")
-        self.operator.groups.add(Group.objects.create(name=OPERATOR))
+        self.operator.groups.add(Group.objects.get(name=OPERATOR))
         self.admin = User.objects.create_user("adm", password="x-pass-12345")
-        self.admin.groups.add(Group.objects.create(name=ADMIN))
+        self.admin.groups.add(Group.objects.get(name=ADMIN))
+        self.viewer = User.objects.create_user("vw", password="x-pass-12345")
+        self.viewer.groups.add(Group.objects.get(name=VIEWER))
         self.nobody = User.objects.create_user("nobody", password="x-pass-12345")
         call_command("load_sample_data", stdout=StringIO())
 
@@ -33,19 +35,42 @@ class ViewTests(TestCase):
         self.client.force_login(self.nobody)
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 403)
 
-    def test_operator_sees_dashboard_not_sites(self):
-        self.client.force_login(self.operator)
+    def test_viewer_sees_dashboard_not_sites(self):
+        self.client.force_login(self.viewer)
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
         self.assertEqual(self.client.get(reverse("wall")).status_code, 200)
         self.assertEqual(self.client.get(reverse("site_list")).status_code, 403)
         self.assertEqual(self.client.get(reverse("site_create")).status_code, 403)
+        self.assertFalse(self.client.get(reverse("status_api")).json()["can_note"])
+
+    def test_operator_edits_site_data_but_not_admin_actions(self):
+        self.client.force_login(self.operator)
+        self.assertEqual(self.client.get(reverse("site_list")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("site_create")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("settings_reasons")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("settings_users")).status_code, 403)
+        site = Site.objects.filter(is_active=True).first()
+        self.assertEqual(self.client.post(reverse("site_close", args=[site.pk]), {}).status_code, 403)
+        r = self.client.post(reverse("site_edit", args=[site.pk]),
+                             {"camera_count": 1, "channel_capacity": site.channel_capacity or 4,
+                              "notes": "kamera dikurangi", "nvr_host": "192.168.250.250"})
+        self.assertEqual(r.status_code, 302)
+        site.refresh_from_db()
+        self.assertEqual(site.camera_count, 1)
+        self.assertNotEqual(site.nvr_host, "192.168.250.250")  # operator tidak bisa ubah alamat
+        self.assertTrue(self.client.get(reverse("status_api")).json()["can_note"])
 
     def test_status_api_counts(self):
         self.client.force_login(self.operator)
         data = self.client.get(reverse("status_api")).json()
         c = data["counts"]
         active = Site.objects.filter(is_active=True).count()
-        self.assertEqual(c["online"] + c["offline"] + c["unknown"], active)
+        self.assertEqual(c["online"] + c["offline"] + c["known"] + c["unknown"], active)
+        # data contoh: "Internet belum ready" -> diketahui; "Menunggu teknisi" dan catatan lewat -> tetap Offline
+        self.assertEqual(c["known"], 1)
+        notes = [r["note"] for r in data["sites"] if r["note"]]
+        self.assertEqual(len(notes), 3)
+        self.assertTrue(any(n["expired"] for n in notes))
         self.assertEqual(c["total"], active)
         self.assertEqual(c["inactive"], Site.objects.filter(is_active=False).count())
         self.assertGreater(c["offline"], 0)
@@ -159,7 +184,7 @@ class PrometheusViewTests(TestCase):
 
         cache.clear()
         self.admin = User.objects.create_user("adm", password="x-pass-12345")
-        self.admin.groups.add(Group.objects.create(name=ADMIN))
+        self.admin.groups.add(Group.objects.get(name=ADMIN))
         Site.objects.create(site_id="S23-001", name="A", router_number=1, nvr_host="192.168.31.100")
         Site.objects.create(site_id="S23-002", name="B", router_number=2, nvr_host="192.168.32.100")
         client = FakeClient({"probe_success": [

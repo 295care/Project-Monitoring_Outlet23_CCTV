@@ -124,7 +124,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
 /* Formulir */
 form.f { display: flex; flex-direction: column; gap: 12px; }
 .f label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
-.f input[type=text], .f input[type=number], .f input[type=password], .f input:not([type]), .f select {
+.f input[type=text], .f input[type=number], .f input[type=password], .f input[type=date], .f input:not([type]), .f select, select.f, input.f {
   background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 8px 10px; min-height: 38px; font-size: 14px; color: var(--text); }
 .f input:disabled { color: var(--muted); }
 .f .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
@@ -159,3 +159,43 @@ table.w { width: 100%; border-collapse: collapse; font-size: 26px; }
 
 /* Login */
 .login { max-width: 380px; margin: 12vh auto; background: var(--panel); border-radius: 4px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+
+/* --- Tahap 2b: catatan offline, arsip, pengaturan --- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.seg a { color: var(--text-2); padding: 7px 11px; border-radius: 3px; font-size: 13px; text-decoration: none; }
+.seg a.on { background: #243244; color: var(--text); }
+.btn.danger { border-color: #8a2a30; color: #ffb3b3; background: #2a1215; }
+.btn.danger:hover { background: #3a1519; color: #fff; }
+summary.btn { list-style: none; cursor: pointer; }
+summary.btn::-webkit-details-marker { display: none; }
+details.inline-del { display: inline-block; vertical-align: top; }
+.st-known { background: #262b55; color: #c7cffd; border: 1px solid #3b4380; border-radius: 3px; padding: 2px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+.card.known .num { color: #c7cffd; }
+.tile.known { background: #262b55; color: #c7cffd; border-color: #3b4380; }
+.note-cell { font-size: 12px; max-width: 260px; }
+.note-cell .t1 { font-weight: 600; }
+.note-cell .exp { color: #ff9b9b; }
+.note-cell .incl { color: #f0b429; }
+.note-cell .excl { color: #c7cffd; }
+.filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.filters select { background: var(--bg, #0b1016); border: 1px solid var(--line-2); border-radius: 4px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 13px; }
+dialog.modal { background: #111821; color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; padding: 0; width: min(560px, 94vw); }
+dialog.modal::backdrop { background: rgba(3, 6, 10, .7); }
+dialog.modal .mh { padding: 16px 18px 8px; border-bottom: 1px solid var(--line-2); }
+dialog.modal .mb { padding: 14px 18px; display: grid; gap: 12px; max-height: 70vh; overflow: auto; }
+dialog.modal .mf { padding: 12px 18px; border-top: 1px solid var(--line-2); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+dialog.modal label { display: grid; gap: 4px; font-size: 13px; }
+dialog.modal select, dialog.modal input, dialog.modal textarea { background: #0b1016; border: 1px solid var(--line-2); border-radius: 4px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 14px; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.notice { background: #15362a; border: 1px solid #2c6b4f; border-radius: 4px; padding: 12px 14px; color: #a9e8c6; }
+.notice .pw { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 18px; color: #fff; letter-spacing: .05em; user-select: all; }
+.toggle { border: 0; background: none; padding: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.toggle .track { width: 34px; height: 18px; border-radius: 9px; background: #3a4656; position: relative; display: inline-block; }
+.toggle .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+.toggle[aria-pressed="true"] .track { background: #4c5bd4; }
+.toggle[aria-pressed="true"] .track::after { left: 18px; }
+.perm td, .perm th { text-align: center; }
+.perm th[scope="row"] { text-align: left; }
+
+.f input[type=date], input[type=date].f { color-scheme: dark; }
+select.f, input.f { min-height: 32px; padding: 5px 8px; font-size: 13px; }

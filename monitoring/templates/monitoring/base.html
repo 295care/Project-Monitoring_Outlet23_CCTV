@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
 <title>{% block title %}Monitoring CCTV 23{% endblock %} · CMS Outlet 23</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -20,11 +21,13 @@
     {% block hdrstatus %}{% endblock %}
     <nav class="nav" aria-label="Menu utama">
       {% if nav == "dashboard" %}<span aria-current="page">Dashboard</span>{% else %}<a href="{% url 'dashboard' %}">Dashboard</a>{% endif %}
-      {% if user_is_admin %}{% if nav == "sites" %}<span aria-current="page">Kelola Site</span>{% else %}<a href="{% url 'site_list' %}">Kelola Site</a>{% endif %}{% endif %}
+      {% if user_is_operator %}{% if nav == "sites" %}<span aria-current="page">Kelola Site</span>{% else %}<a href="{% url 'site_list' %}">Kelola Site</a>{% endif %}{% endif %}
+      {% if user_is_admin %}{% if nav == "settings" %}<span aria-current="page">Pengaturan</span>{% else %}<a href="{% url 'settings_reasons' %}">Pengaturan</a>{% endif %}{% endif %}
       <a href="{% url 'wall' %}">Mode layar TV</a>
     </nav>
     {% if user.is_authenticated %}
     <span class="who">{{ user.get_username }} · {{ user_role_label }}
+      <a class="linkbtn" href="{% url 'password_change' %}">Ganti password</a>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="linkbtn" type="submit">Keluar</button></form>
     </span>
     {% endif %}

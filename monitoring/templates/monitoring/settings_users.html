@@ -1,0 +1,78 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Pengguna{% endblock %}
+{% block content %}
+{% include "monitoring/_settings_tabs.html" %}
+{% if notice %}
+<div class="notice" role="status" style="margin-bottom:14px">
+  <strong>{{ notice.title }}</strong>
+  <p style="margin:6px 0">Berikan ke <span class="m">{{ notice.username }}</span> lewat jalur pribadi. Password ini hanya tampil sekali dan wajib diganti saat login pertama.</p>
+  <span class="pw">{{ notice.pw }}</span>
+</div>
+{% endif %}
+<div class="cols">
+  <section>
+    <div class="toolbar" style="justify-content:space-between">
+      <h2>Daftar pengguna <span class="m muted small">{{ active_count }} aktif · {{ inactive_count }} nonaktif</span></h2>
+    </div>
+    <div class="tablewrap">
+      <table class="t">
+        <thead><tr><th scope="col">Pengguna</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Login terakhir</th><th scope="col">Aksi</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr{% if not r.u.is_active %} style="opacity:.55"{% endif %}>
+            <th scope="row">{{ r.u.get_full_name|default:r.u.username }}<div class="tiny muted m">{{ r.u.username }}{% if r.is_me %} · Anda{% endif %}{% if r.u.is_superuser %} · superuser{% endif %}</div></th>
+            <td>
+              {% if r.is_me or not r.u.is_active or r.u.is_superuser %}<span class="small">{{ r.role|default:"—" }}</span>
+              {% else %}
+              <form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.u.pk }}"><input type="hidden" name="action" value="role">
+                <select name="role" onchange="this.form.submit()" aria-label="Role {{ r.u.username }}" class="f" style="font-size:13px">
+                  {% for v, l in roles %}<option value="{{ v }}"{% if v == r.role %} selected{% endif %}>{{ l }}</option>{% endfor %}
+                </select>
+                <noscript><button class="btn small" type="submit">Simpan</button></noscript>
+              </form>
+              {% endif %}
+            </td>
+            <td><span class="small" style="color:{% if r.status == 'Aktif' %}#4fd18b{% elif r.status == 'Terkunci' %}#f0b429{% elif r.status == 'Nonaktif' %}#8d9bad{% else %}#8ec1ff{% endif %}">{{ r.status }}</span>{% if r.status_note %}<div class="tiny muted">{{ r.status_note }}</div>{% endif %}</td>
+            <td class="m small">{{ r.last }}</td>
+            <td style="white-space:nowrap">
+              <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.u.pk }}">
+                {% if r.locked %}<button class="btn small" name="action" value="unlock">Buka kunci</button>{% endif %}
+                {% if r.u.is_active %}<button class="btn small" name="action" value="reset">Reset password</button>{% endif %}
+                {% if not r.is_me %}<button class="btn small" name="action" value="toggle">{% if r.u.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>{% endif %}
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Akun terkunci {{ lock_minutes }} menit setelah 5 kali salah password. Admin tidak bisa menonaktifkan atau menurunkan role dirinya sendiri, dan harus selalu ada minimal satu Admin aktif.</p>
+    {% include "monitoring/_audit_box.html" %}
+  </section>
+  <aside>
+    <form method="post" class="f box" novalidate>
+      {% csrf_token %}<input type="hidden" name="action" value="add">
+      <h2 class="panel-title">Tambah pengguna</h2>
+      {% include "monitoring/_field.html" with field=form.full_name %}
+      {% include "monitoring/_field.html" with field=form.username %}
+      {% include "monitoring/_field.html" with field=form.role %}
+      <span class="help">Password sementara 12 karakter dibuat otomatis dan tampil sekali setelah disimpan. Pengguna wajib menggantinya saat login pertama.</span>
+      <button class="btn primary" type="submit">Tambah pengguna</button>
+    </form>
+    <section class="box">
+      <h2 class="panel-title">Hak akses per role</h2>
+      <table class="t perm small">
+        <thead><tr><th scope="col">Fitur</th><th scope="col">Viewer</th><th scope="col">Operator</th><th scope="col">Admin</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Lihat dashboard, mode TV, Live View</th><td>Ya</td><td>Ya</td><td>Ya</td></tr>
+          <tr><th scope="row">Catat alasan offline</th><td>—</td><td>Ya</td><td>Ya</td></tr>
+          <tr><th scope="row">Ubah data site (kamera, ganti NVR)</th><td>—</td><td>Ya</td><td>Ya</td></tr>
+          <tr><th scope="row">Tambah, tutup, pulihkan site</th><td>—</td><td>—</td><td>Ya</td></tr>
+          <tr><th scope="row">Atur alasan offline</th><td>—</td><td>—</td><td>Ya</td></tr>
+          <tr><th scope="row">Kelola pengguna</th><td>—</td><td>—</td><td>Ya</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </aside>
+</div>
+{% endblock %}

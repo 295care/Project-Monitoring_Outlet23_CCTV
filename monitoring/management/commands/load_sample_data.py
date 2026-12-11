@@ -11,8 +11,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from monitoring.models import AuditLog, NvrRecord, Site
-from monitoring.roles import ADMIN, OPERATOR
+from monitoring.models import AuditLog, NvrRecord, OfflineNote, OfflineReason, Site
+from monitoring.roles import ADMIN, OPERATOR, VIEWER
 
 NAMES = [
     "Mawar", "Melati", "Kenanga", "Anggrek", "Cempaka", "Dahlia", "Flamboyan", "Kamboja",
@@ -33,7 +33,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Hapus semua site dulu.")
         parser.add_argument("--demo-users", action="store_true",
-                            help="Buat akun demo operator/admin (hanya saat DJANGO_DEBUG=1).")
+                            help="Buat akun demo viewer/operator/admin (hanya saat DJANGO_DEBUG=1).")
 
     @transaction.atomic
     def handle(self, *args, **opts):
@@ -60,6 +60,16 @@ class Command(BaseCommand):
                 inactive_reason="" if active else "Unit hilang (contoh)",
             )
             NvrRecord.objects.create(site=site, sn=sn, channel_capacity=cap, camera_count=cams, reason="awal")
+        # Contoh catatan offline pada beberapa site yang offline di data contoh (router % 9 == 4).
+        today = timezone.localdate()
+        samples = [("internet", "Menunggu pemasangan internet dari ISP", 5), ("teknisi", "", 2),
+                   ("segel", "Toko disegel sementara", -1)]
+        offline_sites = [s for s in Site.objects.order_by("router_number") if s.router_number % 9 == 4 and s.is_active]
+        for site, (code, text, days) in zip(offline_sites[1:], samples):
+            reason = OfflineReason.objects.filter(code=code).first()
+            if reason:
+                OfflineNote.objects.create(site=site, reason=reason, note=text, review_on=today + timedelta(days=days),
+                                           created_at=timezone.now() - timedelta(hours=3))
         # Anggap site contoh sudah lama terdaftar supaya tidak tampil sebagai site baru.
         Site.objects.update(created_at=timezone.now() - timedelta(days=30))
         self.stdout.write(self.style.SUCCESS(f"{len(NAMES)} site contoh dibuat."))
@@ -67,8 +77,8 @@ class Command(BaseCommand):
         if opts["demo_users"]:
             if not settings.DEBUG:
                 raise CommandError("Akun demo hanya boleh dibuat saat DJANGO_DEBUG=1.")
-            groups = {n: Group.objects.get_or_create(name=n)[0] for n in (OPERATOR, ADMIN)}
-            for username, group in (("operator", OPERATOR), ("admin", ADMIN)):
+            groups = {n: Group.objects.get_or_create(name=n)[0] for n in (VIEWER, OPERATOR, ADMIN)}
+            for username, group in (("viewer", VIEWER), ("operator", OPERATOR), ("admin", ADMIN)):
                 user, _ = User.objects.get_or_create(username=username)
                 user.set_password("demo-" + username + "-23")
                 user.save()

@@ -6,7 +6,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import status as st
-from .models import AuditLog, NvrRecord, Site
+from .models import AuditLog, NvrRecord, OfflineNote, OfflineReason, Site
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
@@ -39,20 +39,78 @@ def duplicate_names(sites):
     return {name for name, n in counts.items() if n > 1}
 
 
-def dashboard_payload(now=None):
+def monitored_sites():
+    """Site yang dipantau: semua kecuali yang ditutup permanen (arsip)."""
+    return list(Site.objects.filter(closed_on__isnull=True))
+
+
+def short_date(d):
+    return f"{d.day} {MONTHS[d.month - 1]}"
+
+
+def note_dict(note, today):
+    local = timezone.localtime(note.created_at)
+    return {
+        "id": note.pk,
+        "reason": note.reason.label,
+        "reason_code": note.reason.code,
+        "excluded": note.reason.excluded,
+        "text": note.note,
+        "by": note.created_by.get_username() if note.created_by else "sistem",
+        "at_label": f"{short_date(local)} {local:%H.%M}",
+        "review_on": note.review_on.isoformat(),
+        "review_label": short_date(note.review_on),
+        "expired": note.is_expired(today),
+    }
+
+
+def close_recovered_notes(snap, open_notes, now):
+    """Tutup otomatis catatan offline milik site yang sudah online lagi."""
+    if not snap.reachable:
+        return set()
+    closed = set()
+    for pk, note in list(open_notes.items()):
+        s = snap.statuses.get(pk)
+        if s is not None and s.status == st.ONLINE:
+            note.closed_at, note.close_reason = now, "online"
+            note.save(update_fields=["closed_at", "close_reason"])
+            closed.add(pk)
+            del open_notes[pk]
+    return closed
+
+
+def reason_options():
+    return [
+        {"code": r.code, "label": r.label, "excluded": r.excluded, "days": r.default_review_days}
+        for r in OfflineReason.objects.filter(is_active=True)
+    ]
+
+
+def dashboard_payload(now=None, user=None):
+    from .roles import is_operator
+
     now = now or timezone.now()
-    sites = list(Site.objects.all())
+    today = timezone.localdate(now)
+    sites = monitored_sites()
     snap = st.get_snapshot(sites)
     dup_names = duplicate_names(sites)
+    open_notes = {
+        n.site_id: n for n in OfflineNote.objects.filter(closed_at__isnull=True, site__in=sites)
+        .select_related("reason", "created_by")
+    }
+    auto_closed = close_recovered_notes(snap, open_notes, now)
 
     rows = []
     counts = Counter()
     for site in sites:
         s = snap.statuses.get(site.pk) or st.SiteStatus(st.UNKNOWN, "Belum ada data probe")
         status = s.status if site.is_active else st.INACTIVE
+        note = open_notes.get(site.pk)
+        if status == st.OFFLINE and note and note.reason.excluded and not note.is_expired(today):
+            status = st.KNOWN
         counts[status] += 1
         reason = s.reason if site.is_active else (site.inactive_reason or "Dinonaktifkan admin")
-        since = s.since if status == st.OFFLINE else None
+        since = s.since if status in (st.OFFLINE, st.KNOWN) else None
         rows.append({
             "pk": site.pk,
             "site_id": site.site_id,
@@ -62,6 +120,7 @@ def dashboard_payload(now=None):
             "target": site.target,
             "status": status,
             "reason": reason,
+            "note": note_dict(note, today) if note and status in (st.OFFLINE, st.KNOWN) else None,
             "since": since.isoformat() if since else None,
             "since_label": day_or_clock(since, now),
             "duration_min": minutes_between(since, now),
@@ -72,10 +131,14 @@ def dashboard_payload(now=None):
             "live_view_url": site.live_view_url if status == st.ONLINE else None,
         })
 
-    active_total = sum(counts[k] for k in (st.ONLINE, st.OFFLINE, st.UNKNOWN))
+    active_total = sum(counts[k] for k in (st.ONLINE, st.OFFLINE, st.KNOWN, st.UNKNOWN))
     pct = round(counts[st.ONLINE] * 100 / active_total, 1) if active_total else 0.0
 
     by_pk = {s.pk: s for s in sites}
+    closed_today = set(
+        OfflineNote.objects.filter(close_reason="online", closed_at__date__gte=today, site__in=sites)
+        .values_list("site_id", flat=True)
+    ) | auto_closed
     recovered = []
     for rec in snap.recoveries:
         site = by_pk.get(rec.site_pk)
@@ -86,6 +149,7 @@ def dashboard_payload(now=None):
             "at_label": clock(rec.recovered_at),
             "from_label": clock(rec.started_at) if rec.started_at else "sebelum 00.00",
             "duration_min": minutes_between(rec.started_at, rec.recovered_at),
+            "note_closed": site.pk in closed_today,
         })
 
     near_full = [
@@ -110,17 +174,103 @@ def dashboard_payload(now=None):
         "checked_at": snap.checked_at.isoformat() if snap.checked_at else None,
         "checked_label": clock(snap.checked_at, seconds=True),
         "generated_at": now.isoformat(),
+        "today": today.isoformat(),
         "refresh_seconds": settings.DASHBOARD_REFRESH_SECONDS,
         "thresholds": {"warn": settings.DURATION_WARN_MINUTES, "crit": settings.DURATION_CRIT_MINUTES},
         "counts": {
-            "online": counts[st.ONLINE], "offline": counts[st.OFFLINE],
+            "online": counts[st.ONLINE], "offline": counts[st.OFFLINE], "known": counts[st.KNOWN],
             "unknown": counts[st.UNKNOWN], "inactive": counts[st.INACTIVE],
             "total": active_total, "online_pct": pct,
         },
+        "can_note": bool(user and is_operator(user)),
+        "reasons": reason_options(),
         "sites": rows,
         "recovered": recovered,
         "near_full": near_full,
     }
+
+
+# --- Catatan offline -----------------------------------------------------------
+
+MAX_REVIEW_DAYS = 90
+
+
+def save_offline_note(site, user, reason, text, review_on, today=None):
+    """Simpan catatan baru; catatan aktif sebelumnya masuk riwayat. Mengembalikan (note, error)."""
+    from datetime import timedelta
+
+    today = today or timezone.localdate()
+    text = " ".join((text or "").split())[:300]
+    if site.is_archived:
+        return None, "Site sudah ditutup permanen."
+    if reason is None or not reason.is_active:
+        return None, "Pilih alasan offline."
+    if reason.code == "lainnya" and len(text) < 5:
+        return None, "Untuk alasan Lainnya, tulis catatan singkat."
+    if review_on is None or review_on < today:
+        return None, "Tanggal tinjau ulang tidak boleh sebelum hari ini."
+    if review_on > today + timedelta(days=MAX_REVIEW_DAYS):
+        return None, f"Tanggal tinjau ulang paling lama {MAX_REVIEW_DAYS} hari dari hari ini."
+    now = timezone.now()
+    current = OfflineNote.objects.filter(site=site, closed_at__isnull=True).first()
+    if current:
+        current.closed_at, current.closed_by, current.close_reason = now, user, "replaced"
+        current.save(update_fields=["closed_at", "closed_by", "close_reason"])
+    note = OfflineNote.objects.create(site=site, reason=reason, note=text, review_on=review_on,
+                                      created_by=user, created_at=now)
+    record_audit(user, "note", site,
+                 f"Catatan offline {site}: {reason.label}" + (f" · {text[:80]}" if text else "")
+                 + f" · tinjau {review_on:%d-%m-%Y}")
+    return note, None
+
+
+def remove_offline_note(site, user):
+    current = OfflineNote.objects.filter(site=site, closed_at__isnull=True).first()
+    if current is None:
+        return False
+    current.closed_at, current.closed_by, current.close_reason = timezone.now(), user, "removed"
+    current.save(update_fields=["closed_at", "closed_by", "close_reason"])
+    record_audit(user, "note", site, f"Hapus catatan offline {site} ({current.reason.label})")
+    return True
+
+
+def note_history(site, today=None):
+    today = today or timezone.localdate()
+    out = []
+    for n in site.offline_notes.select_related("reason", "created_by", "closed_by")[:20]:
+        d = note_dict(n, today)
+        if n.closed_at:
+            closed = timezone.localtime(n.closed_at)
+            who = n.closed_by.get_username() if n.closed_by else "sistem"
+            label = dict(OfflineNote.CLOSE_CHOICES).get(n.close_reason, "Ditutup")
+            d["closed_label"] = f"{label} · {short_date(closed)} {closed:%H.%M}" + (
+                f" · {who}" if n.close_reason in ("replaced", "removed") else "")
+        else:
+            d["closed_label"] = ""
+        d["open"] = n.closed_at is None
+        out.append(d)
+    return out
+
+
+# --- Tutup permanen / arsip ------------------------------------------------------
+
+
+def close_site(site, user, reason, closed_on, note=""):
+    site.closed_on, site.closed_reason, site.closed_note, site.closed_by = closed_on, reason, note[:200], user
+    site.save(update_fields=["closed_on", "closed_reason", "closed_note", "closed_by", "updated_at"])
+    OfflineNote.objects.filter(site=site, closed_at__isnull=True).update(
+        closed_at=timezone.now(), closed_by=user, close_reason="archived")
+    record_audit(user, "close", site,
+                 f"Tutup permanen {site}: {site.closed_reason_label}" + (f" · {note[:80]}" if note else ""),
+                 {"reason": reason, "closed_on": closed_on.isoformat(), "note": note})
+
+
+def restore_site(site, user):
+    old = {"reason": site.closed_reason, "closed_on": site.closed_on.isoformat() if site.closed_on else None}
+    site.closed_on, site.closed_reason, site.closed_note, site.closed_by = None, "", "", None
+    site.save(update_fields=["closed_on", "closed_reason", "closed_note", "closed_by", "updated_at"])
+    record_audit(user, "restore", site, f"Pulihkan {site} dari arsip. Statusnya Belum terverifikasi sampai probe berikutnya.",
+                 {"before": old})
 
 
 def inventory_findings(sites):

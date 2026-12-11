@@ -37,12 +37,29 @@ Buka http://127.0.0.1:8000 lalu masuk dengan akun demo:
 
 | Akun | Kata sandi | Peran |
 |---|---|---|
-| `operator` | `demo-operator-23` | Operator: lihat dashboard dan mode TV |
-| `admin` | `demo-admin-23` | Admin: juga Kelola Site |
+| `viewer` | `demo-viewer-23` | Viewer: hanya melihat dashboard, TV, Live View |
+| `operator` | `demo-operator-23` | Operator: juga mencatat alasan offline dan mengubah data site |
+| `admin` | `demo-admin-23` | Admin: semua, termasuk tambah/tutup site, alasan, dan pengguna |
 
-Akun demo hanya bisa dibuat saat `DJANGO_DEBUG=1`. Untuk mengelola akun sungguhan,
-buat superuser (`python manage.py createsuperuser`) lalu buka `/kelola-akun/`.
-Buat satu akun per orang dan masukkan ke grup **Operator** atau **Admin**.
+Akun demo hanya bisa dibuat saat `DJANGO_DEBUG=1`. Untuk akun sungguhan, buat
+satu superuser (`python manage.py createsuperuser`), lalu tambah akun lain lewat
+**Pengaturan → Pengguna**. Password sementara 12 karakter tampil sekali dan wajib
+diganti saat login pertama. Login salah 5 kali mengunci akun 30 menit.
+
+### Hak akses
+
+| Fitur | Viewer | Operator | Admin |
+|---|---|---|---|
+| Lihat dashboard, TV, Live View | ya | ya | ya |
+| Catat alasan offline | – | ya | ya |
+| Ubah data site (SN, kamera, ganti NVR) | – | ya | ya |
+| Tambah, tutup, pulihkan site | – | – | ya |
+| Kelola alasan offline | – | – | ya |
+| Kelola pengguna | – | – | ya |
+
+Catatan: sebelumnya grup **Operator** hanya bisa melihat. Sekarang Operator bisa
+mencatat alasan offline dan mengubah data site. Akun yang hanya perlu melihat
+pindahkan ke **Viewer**.
 
 Uji tampilan saat Prometheus putus:
 
@@ -60,12 +77,15 @@ DJANGO_DEBUG=1 python manage.py test
 
 | Alamat | Isi | Akses |
 |---|---|---|
-| `/` | Dashboard: kartu Offline / Online / Belum terverifikasi (bisa diklik untuk filter), pencarian outlet, router, SN, atau IP, tabel atau ubin, panel Baru Pulih dan Kanal NVR Hampir Penuh, refresh otomatis | Operator, Admin |
-| `/tv/` | Mode layar TV: huruf besar, hanya gangguan | Operator, Admin |
-| `/sites/` | Kelola Site: inventaris, temuan yang perlu dicek, audit log | Admin |
+| `/` | Dashboard: kartu Offline / Online / Belum terverifikasi (bisa diklik untuk filter), pencarian outlet, router, SN, atau IP, tabel atau ubin, panel Baru Pulih dan Kanal NVR Hampir Penuh, refresh otomatis | Semua |
+| `/tv/` | Mode layar TV: huruf besar, hanya gangguan | Semua |
+| `/sites/` | Kelola Site: tab Aktif dan Arsip, temuan yang perlu dicek, audit log | Operator, Admin |
 | `/sites/tambah/` | Formulir Tambah Site | Admin |
-| `/sites/<id>/` | Detail NVR, riwayat SN, form Ganti NVR | Admin |
-| `/api/status/` | Data JSON untuk dashboard | Operator, Admin |
+| `/sites/<id>/` | Detail NVR, riwayat SN, riwayat catatan offline, Ganti NVR, Tutup permanen (Admin) | Operator, Admin |
+| `/pengaturan/` | Alasan offline: tambah, ubah nama, urutan, dikecualikan, lama tinjau | Admin |
+| `/pengaturan/pengguna/` | Pengguna: role, reset password, buka kunci, nonaktifkan | Admin |
+| `/ganti-password/` | Ganti password sendiri | Semua |
+| `/api/status/` | Data JSON untuk dashboard | Semua |
 | `/kelola-akun/` | Kelola akun (Django admin) | Superuser |
 
 ## Aturan status
@@ -73,7 +93,9 @@ DJANGO_DEBUG=1 python manage.py test
 - **Online**: probe berjalan dan web NVR merespons (`probe_success=1`). Kondisi video tiap kanal dicek terpisah.
 - **Offline**: probe berjalan dan web NVR gagal merespons (`probe_success=0`).
 - **Belum terverifikasi**: belum ada hasil probe, data lebih tua dari 2× interval scrape, atau scrape gagal (`up=0`). Site baru selalu mulai di sini.
+- **Offline diketahui**: offline, tapi sudah dicatat dengan alasan yang dikecualikan (misalnya internet belum ready, toko disegel) dan tanggal tinjau belum lewat. Tidak dihitung di kartu Offline dan tidak tampil di mode TV. Lewat tanggal tinjau, site kembali ke Offline. Saat site online lagi, catatan otomatis ditutup ke riwayat.
 - **Nonaktif**: ditandai admin (misalnya unit hilang). Tidak dihitung sebagai Offline dan tidak masuk total.
+- **Arsip (tutup permanen)**: site yang sudah tutup beroperasi. Tidak dipantau dan tidak masuk hitungan. Bisa dipulihkan. Hapus permanen hanya untuk site salah input tanpa riwayat.
 
 Durasi gangguan diberi warna: putih di bawah 15 menit, kuning 15 sampai 60 menit,
 merah 60 menit ke atas (bisa diatur lewat env).

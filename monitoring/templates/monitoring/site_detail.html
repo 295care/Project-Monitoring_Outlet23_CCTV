@@ -28,7 +28,7 @@
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>
-    <div class="box">
+    <div class="box" id="riwayat">
       <h2 class="panel-title">Riwayat NVR</h2>
       <div class="tablewrap" style="margin-top:8px">
         <table class="t">
@@ -68,7 +68,7 @@
   </section>
   <aside>
     {% if not site.is_archived %}
-    <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f box" novalidate>
+    <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f box" novalidate id="ganti-nvr">
       {% csrf_token %}
       <h2 class="panel-title">Catat pergantian NVR</h2>
       <p class="help" style="margin:0">Dipakai saat NVR diganti, misalnya kamera ditambah melebihi kapasitas kanal. SN lama masuk riwayat.</p>

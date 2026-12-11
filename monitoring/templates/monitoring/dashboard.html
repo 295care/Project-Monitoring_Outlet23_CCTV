@@ -32,7 +32,12 @@
   <button type="button" class="card off" id="card-offline" data-filter="offline" aria-pressed="false">
     <span class="lbl">OFFLINE</span>
     <span class="num m" id="n-offline">–</span>
-    <span class="note" id="off-note">Probe berjalan, web NVR gagal merespons</span>
+    <span class="note" id="off-note">Web NVR gagal merespons dan belum ada alasan</span>
+  </button>
+  <button type="button" class="card known" id="card-known" data-filter="known" aria-pressed="false">
+    <span class="lbl">OFFLINE DIKETAHUI</span>
+    <span class="num m" id="n-known">–</span>
+    <span class="note">Ada alasan tercatat, tidak dihitung gangguan</span>
   </button>
   <button type="button" class="card" id="card-online" data-filter="online" aria-pressed="false">
     <span class="lbl">ONLINE</span>
@@ -53,6 +58,13 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
         <input type="search" id="q" placeholder="Cari outlet, nomor router, SN NVR, atau IP" aria-label="Cari outlet, nomor router, SN NVR, atau IP">
       </label>
+      <label class="filters small">Alasan
+        <select id="rf" aria-label="Filter alasan offline">
+          <option value="all">Semua</option>
+          <option value="none">Tanpa catatan</option>
+          <option value="expired">Tinjau ulang lewat</option>
+        </select>
+      </label>
       <div class="seg" role="group" aria-label="Tampilan">
         <button type="button" data-view="table" aria-pressed="true">Tabel</button>
         <button type="button" data-view="grid" aria-pressed="false">Ubin</button>
@@ -69,7 +81,8 @@
           <thead><tr>
             <th scope="col" style="width:30%">Outlet</th>
             <th scope="col">Router</th>
-            <th scope="col" style="width:17%">Status</th>
+            <th scope="col" style="width:14%">Status</th>
+            <th scope="col">Catatan</th>
             <th scope="col">Kamera</th>
             <th scope="col">SN NVR</th>
             <th scope="col">Sejak</th>
@@ -86,6 +99,7 @@
     <div class="box" id="grid-view" hidden>
       <div class="legend">
         <span><i class="sw" style="background:#b4232c"></i>Offline</span>
+        <span><i class="sw" style="background:#262b55;border:1px solid #3b4380"></i>Offline diketahui</span>
         <span><i class="sw" style="border:1px dashed #f0b429"></i>Belum terverifikasi</span>
         <span><i class="sw" style="background:#15362a"></i>Online</span>
         <span><i class="sw" style="border:1px solid #263343"></i>Nonaktif</span>
@@ -109,16 +123,50 @@
     <section class="box meaning">
       <h2 class="panel-title">Arti status</h2>
       <span><strong style="color:#4fd18b">Online</strong> · probe berhasil, web NVR merespons. Video tiap kanal dicek terpisah.</span>
-      <span><strong style="color:#ff7b7b">Offline</strong> · probe berjalan, web NVR gagal merespons.</span>
+      <span><strong style="color:#ff7b7b">Offline</strong> · probe berjalan, web NVR gagal merespons, belum ada alasan.</span>
+      <span><strong style="color:#c7cffd">Offline diketahui</strong> · offline dengan alasan tercatat yang belum lewat tanggal tinjau ulang. Catatan ditutup otomatis saat NVR online lagi.</span>
       <span><strong style="color:#f0b429">Belum terverifikasi</strong> · belum ada hasil probe, data lebih tua dari 2× interval, atau scrape gagal.</span>
       <span><strong class="muted">Nonaktif</strong> · ditandai admin (mis. unit hilang), tidak dihitung Offline.</span>
       <span>Durasi: <span class="m">&lt;<span class="t-warn">15</span> mnt</span> putih · <span class="m warn"><span class="t-warn">15</span>–<span class="t-crit">60</span> mnt</span> kuning · <span class="m crit">≥<span class="t-crit">60</span> mnt</span> merah</span>
     </section>
   </aside>
 </div>
+<dialog class="modal" id="note-dlg" aria-labelledby="note-title">
+  <form id="note-form" novalidate>
+    <div class="mh">
+      <h2 id="note-title" style="margin:0;font-size:17px">Catatan offline</h2>
+      <p class="small muted m" id="note-sub" style="margin:4px 0 0"></p>
+    </div>
+    <div class="mb">
+      <label>Alasan offline
+        <select id="note-reason" required><option value="">Pilih alasan</option></select>
+        <span class="tiny muted" id="note-hint">Daftar alasan diatur Admin di Pengaturan → Alasan offline</span>
+      </label>
+      <label>Catatan
+        <textarea id="note-text" rows="3" maxlength="300" placeholder="Contoh: menunggu pemasangan internet dari ISP, jadwal 14 Des"></textarea>
+      </label>
+      <label>Tinjau ulang pada
+        <input type="date" id="note-review" class="m" required>
+        <span class="quick" id="note-quick"></span>
+        <span class="tiny muted" id="note-review-hint"></span>
+      </label>
+      <p class="errorlist" id="note-msg" role="alert" hidden></p>
+      <p class="tiny muted" id="note-cur" hidden></p>
+      <div>
+        <div class="cap">Riwayat catatan</div>
+        <ul class="list small" id="note-hist"></ul>
+      </div>
+    </div>
+    <div class="mf">
+      <button type="button" class="btn danger" id="note-remove" hidden>Hapus catatan</button>
+      <button type="button" class="btn" id="note-cancel">Batal</button>
+      <button type="submit" class="btn primary">Simpan catatan</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 {% block scripts %}
-<script>window.STATUS_URL = "{% url 'status_api' %}";</script>
+<script>window.STATUS_URL = "{% url 'status_api' %}"; window.NOTE_URL = "{% url 'offline_note_api' 0 %}"; window.NOTE_DEL_URL = "{% url 'offline_note_remove' 0 %}";</script>
 <script src="{% static 'monitoring/common.js' %}"></script>
 <script src="{% static 'monitoring/dashboard.js' %}"></script>
 {% endblock %}

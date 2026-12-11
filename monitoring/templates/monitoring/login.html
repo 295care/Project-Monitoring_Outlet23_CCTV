@@ -9,7 +9,7 @@
     <h1 id="lt" style="margin-top:6px">Masuk</h1>
     <p class="sub">Gunakan akun pribadi Anda. Akun dibuat oleh admin.</p>
   </div>
-  {% if form.errors %}<ul class="errorlist"><li>Nama pengguna atau kata sandi salah.</li></ul>{% endif %}
+  {% if form.non_field_errors %}<ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% elif form.errors %}<ul class="errorlist"><li>Username atau password salah.</li></ul>{% endif %}
   <label>Nama pengguna <input type="text" name="username" autocomplete="username" required autofocus></label>
   <label>Kata sandi <input type="password" name="password" autocomplete="current-password" required></label>
   <input type="hidden" name="next" value="{{ next }}">

@@ -10,6 +10,14 @@
     <form method="post" class="f box" novalidate>
       {% csrf_token %}
       {% if form.non_field_errors %}<ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% if limited %}
+      <p class="help" style="margin:0">Sebagai Operator Anda bisa mengubah jumlah kamera, kapasitas kanal, dan keterangan. SN diganti lewat <em>Ganti NVR</em>. Alamat dan nomor router diubah Admin.</p>
+      <div class="row">
+        {% include "monitoring/_field.html" with field=form.camera_count %}
+        {% include "monitoring/_field.html" with field=form.channel_capacity %}
+      </div>
+      {% include "monitoring/_field.html" with field=form.notes %}
+      {% else %}
       {% include "monitoring/_field.html" with field=form.name %}
       <div class="row">
         {% include "monitoring/_field.html" with field=form.router_number %}
@@ -25,6 +33,7 @@
       {% include "monitoring/_field.html" with field=form.notes %}
       {% include "monitoring/_field.html" with field=form.is_active %}
       {% include "monitoring/_field.html" with field=form.inactive_reason %}
+      {% endif %}
       <p class="help">Jaringan yang disetujui: <span class="m">{{ networks }}</span>. Jangan isi username atau password NVR di mana pun.</p>
       <div style="display:flex;gap:8px">
         <button class="btn primary" type="submit">{% if site %}Simpan perubahan{% else %}Simpan site{% endif %}</button>
@@ -41,7 +50,7 @@
         <li style="display:block">Alamat web NVR + port tidak boleh dipakai dua site.</li>
         <li style="display:block">SN NVR tidak boleh terpasang di dua site. Setelah site tersimpan, SN diganti lewat <em>Ganti NVR</em>.</li>
         <li style="display:block">Jumlah kamera tidak boleh melebihi kapasitas kanal.</li>
-        <li style="display:block">Tahap ini belum menulis daftar target Prometheus. Sinkronisasi dikerjakan di tahap 3.</li>
+        <li style="display:block">Site yang sudah tutup dipindah ke Arsip lewat <em>Tutup permanen</em> di halaman detail, bukan dihapus.</li>
       </ul>
     </section>
   </aside>

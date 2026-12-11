@@ -1,0 +1,79 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Alasan offline{% endblock %}
+{% block content %}
+{% include "monitoring/_settings_tabs.html" %}
+<div class="cols">
+  <section>
+    <div class="toolbar" style="justify-content:space-between">
+      <h2>Daftar alasan <span class="m muted small">{{ active_count }} aktif · {{ inactive_count }} nonaktif</span></h2>
+    </div>
+    <div class="tablewrap">
+      <table class="t">
+        <thead><tr>
+          <th scope="col">Urutan</th><th scope="col">Nama alasan</th><th scope="col">Dikecualikan dari Offline</th>
+          <th scope="col">Tinjau ulang default</th><th scope="col">Dipakai</th><th scope="col">Status</th>
+        </tr></thead>
+        <tbody>
+        {% for r in reasons %}
+          <tr{% if not r.is_active %} style="opacity:.55"{% endif %}>
+            <td style="white-space:nowrap">
+              <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.pk }}">
+                <button class="btn small" name="action" value="up" aria-label="Naikkan {{ r.label }}"{% if forloop.first %} disabled{% endif %}>↑</button>
+                <button class="btn small" name="action" value="down" aria-label="Turunkan {{ r.label }}"{% if forloop.last %} disabled{% endif %}>↓</button>
+              </form>
+            </td>
+            <th scope="row">
+              {% if r.is_locked %}{{ r.label }} <span class="tiny muted">terkunci</span>
+              {% else %}
+              <details><summary style="cursor:pointer">{{ r.label }} <span class="tiny" style="color:var(--link)">Ubah nama</span></summary>
+                <form method="post" style="display:flex;gap:6px;margin-top:6px">{% csrf_token %}
+                  <input type="hidden" name="pk" value="{{ r.pk }}"><input type="hidden" name="action" value="rename">
+                  <input name="label" value="{{ r.label }}" maxlength="60" aria-label="Nama baru {{ r.label }}" class="f" style="font-size:13px">
+                  <button class="btn small primary" type="submit">Simpan</button>
+                </form>
+              </details>
+              {% endif %}
+            </th>
+            <td>
+              <form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.pk }}">
+                <button class="toggle" name="action" value="excluded" aria-pressed="{{ r.excluded|yesno:'true,false' }}" aria-label="Kecualikan {{ r.label }} dari hitungan Offline"><span class="track"></span>{{ r.excluded|yesno:"Ya,Tidak" }}</button>
+              </form>
+            </td>
+            <td>
+              <form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.pk }}"><input type="hidden" name="action" value="days">
+                <select name="days" onchange="this.form.submit()" aria-label="Tinjau ulang default {{ r.label }}" class="f" style="font-size:13px">
+                  {% for v, l in day_choices %}<option value="{{ v }}"{% if v == r.default_review_days %} selected{% endif %}>{{ l }}</option>{% endfor %}
+                </select>
+                <noscript><button class="btn small" type="submit">Simpan</button></noscript>
+              </form>
+            </td>
+            <td class="m small">{{ r.uses }} site</td>
+            <td>
+              <span class="small" style="color:{% if r.is_active %}#4fd18b{% else %}#8d9bad{% endif %}">{% if r.is_locked %}Aktif · wajib{% elif r.is_active %}Aktif{% else %}Nonaktif{% endif %}</span>
+              {% if not r.is_locked %}
+              <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.pk }}">
+                <button class="btn small" name="action" value="active">{% if r.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Dikecualikan = site dengan alasan ini masuk kartu "Offline diketahui" dan tidak dihitung sebagai gangguan. Jika dimatikan (misalnya "Menunggu teknisi"), site tetap dihitung Offline walau sudah ada catatannya.</p>
+    {% include "monitoring/_audit_box.html" %}
+  </section>
+  <aside>
+    <form method="post" class="f box" novalidate>
+      {% csrf_token %}<input type="hidden" name="action" value="add">
+      <h2 class="panel-title">Tambah alasan</h2>
+      {% include "monitoring/_field.html" with field=form.label %}
+      {% include "monitoring/_field.html" with field=form.default_review_days %}
+      {% include "monitoring/_field.html" with field=form.excluded %}
+      <span class="help">Site dengan alasan ini masuk kartu "Offline diketahui".</span>
+      <button class="btn primary" type="submit">Tambah alasan</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

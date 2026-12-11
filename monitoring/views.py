@@ -1,17 +1,27 @@
+from datetime import date
+
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from .forms import NvrSwapForm, SiteForm
-from .models import AuditLog, NvrRecord, Site
-from .networks import approved_networks
-from .roles import admin_required, viewer_required
 from . import status as st
-from .services import dashboard_payload, inventory_findings, record_audit, swap_nvr, target_findings
+from .accounts import LOCK_MINUTES, temp_password
+from .forms import CloseSiteForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
+from .models import REVIEW_DAY_CHOICES, AuditLog, NvrRecord, OfflineReason, Site, UserSecurity
+from .networks import approved_networks
+from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
+                    viewer_required)
+from .services import (close_site, dashboard_payload, inventory_findings, monitored_sites, note_history,
+                       record_audit, remove_offline_note, restore_site, save_offline_note, swap_nvr,
+                       target_findings)
+
+User = get_user_model()
 
 
 @viewer_required
@@ -27,28 +37,65 @@ def wall(request):
 @never_cache
 @viewer_required
 def status_api(request):
-    return JsonResponse(dashboard_payload())
+    return JsonResponse(dashboard_payload(user=request.user))
 
 
-# --- Kelola Site (Admin) ------------------------------------------------------
+# --- Catatan offline (Operator, Admin) -----------------------------------------
 
 
-@admin_required
+@never_cache
+@operator_required
+def offline_note_api(request, pk):
+    site = get_object_or_404(Site, pk=pk)
+    if request.method == "POST":
+        reason = OfflineReason.objects.filter(code=request.POST.get("reason", "")).first()
+        try:
+            review_on = date.fromisoformat(request.POST.get("review_on", ""))
+        except ValueError:
+            review_on = None
+        with transaction.atomic():
+            note, error = save_offline_note(site, request.user, reason, request.POST.get("note", ""), review_on)
+        if error:
+            return JsonResponse({"ok": False, "error": error}, status=400)
+    return JsonResponse({"ok": True, "site": site.pk, "history": note_history(site)})
+
+
+@require_POST
+@operator_required
+def offline_note_remove(request, pk):
+    site = get_object_or_404(Site, pk=pk)
+    with transaction.atomic():
+        removed = remove_offline_note(site, request.user)
+    return JsonResponse({"ok": removed, "history": note_history(site)}, status=200 if removed else 404)
+
+
+# --- Kelola Site ------------------------------------------------------------------
+
+
+@operator_required
 def site_list(request):
     q = request.GET.get("q", "").strip()
-    sites = Site.objects.all()
+    tab = "arsip" if request.GET.get("tab") == "arsip" else "aktif"
+    base = Site.objects.filter(closed_on__isnull=(tab == "aktif"))
+    sites = base
     if q:
-        filt = Q(name__icontains=q) | Q(nvr_sn__icontains=q) | Q(nvr_host__icontains=q) | Q(site_id__icontains=q)
+        filt = (Q(name__icontains=q) | Q(nvr_sn__icontains=q) | Q(nvr_host__icontains=q)
+                | Q(site_id__icontains=q) | Q(probe_target__icontains=q))
         if q.isdigit():
             filt |= Q(router_number=int(q))
         sites = sites.filter(filt)
-    all_sites = list(Site.objects.all())
+    active = monitored_sites()
+    findings = inventory_findings(active) + target_findings(st.get_snapshot(active)) if tab == "aktif" else []
+    archived = list(sites.select_related("closed_by")) if tab == "arsip" else []
+    for s in archived:
+        s.can_delete = not s.has_history()
     return render(request, "monitoring/site_list.html", {
-        "nav": "sites",
-        "sites": sites,
+        "nav": "sites", "tab": tab,
+        "sites": sites if tab == "aktif" else archived,
         "q": q,
-        "total": len(all_sites),
-        "findings": inventory_findings(all_sites) + target_findings(st.get_snapshot(all_sites)),
+        "total": len(active),
+        "archived_total": Site.objects.filter(closed_on__isnull=False).count(),
+        "findings": findings,
         "audit": AuditLog.objects.select_related("user", "site")[:15],
     })
 
@@ -63,9 +110,9 @@ def _diff(form):
     return changes
 
 
-def _form_ctx(form, site):
+def _form_ctx(form, site, limited=False):
     networks = ", ".join(n.label() for n in approved_networks())
-    return {"nav": "sites", "form": form, "site": site, "networks": networks}
+    return {"nav": "sites", "form": form, "site": site, "networks": networks, "limited": limited}
 
 
 @admin_required
@@ -85,10 +132,12 @@ def site_create(request):
     return render(request, "monitoring/site_form.html", _form_ctx(form, None))
 
 
-@admin_required
+@operator_required
 def site_edit(request, pk):
-    site = get_object_or_404(Site, pk=pk)
-    form = SiteForm(request.POST or None, instance=site)
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    limited = not is_admin(request.user)
+    form_class = OperatorSiteForm if limited else SiteForm
+    form = form_class(request.POST or None, instance=site)
     if request.method == "POST" and form.is_valid():
         changes = _diff(form)
         with transaction.atomic():
@@ -97,25 +146,32 @@ def site_edit(request, pk):
                 record_audit(request.user, "update", site, f"Edit site {site}: {', '.join(changes)}", changes)
         messages.success(request, f"Perubahan {site} disimpan.")
         return redirect("site_detail", pk=site.pk)
-    return render(request, "monitoring/site_form.html", _form_ctx(form, site))
+    return render(request, "monitoring/site_form.html", _form_ctx(form, site, limited))
 
 
-@admin_required
-def site_detail(request, pk):
-    site = get_object_or_404(Site, pk=pk)
-    return render(request, "monitoring/site_detail.html", {
+def _detail_ctx(request, site, swap_form=None, close_form=None):
+    return {
         "nav": "sites",
         "site": site,
         "history": site.nvr_history.select_related("recorded_by"),
-        "swap_form": NvrSwapForm(site=site),
+        "notes": note_history(site),
+        "swap_form": swap_form or NvrSwapForm(site=site),
+        "close_form": close_form or CloseSiteForm(initial={"closed_on": timezone.localdate()}),
+        "can_delete": not site.has_history(),
         "audit": AuditLog.objects.filter(site=site).select_related("user")[:20],
-    })
+    }
+
+
+@operator_required
+def site_detail(request, pk):
+    site = get_object_or_404(Site, pk=pk)
+    return render(request, "monitoring/site_detail.html", _detail_ctx(request, site))
 
 
 @require_POST
-@admin_required
+@operator_required
 def site_swap_nvr(request, pk):
-    site = get_object_or_404(Site, pk=pk)
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
     form = NvrSwapForm(request.POST, site=site)
     if form.is_valid():
         d = form.cleaned_data
@@ -123,10 +179,266 @@ def site_swap_nvr(request, pk):
             swap_nvr(site, request.user, d["sn"], d["channel_capacity"], d["camera_count"], d["reason"], d["note"])
         messages.success(request, f"Pergantian NVR {site} dicatat. SN aktif sekarang {d['sn']}.")
         return redirect("site_detail", pk=site.pk)
-    return render(request, "monitoring/site_detail.html", {
-        "nav": "sites",
-        "site": site,
-        "history": site.nvr_history.select_related("recorded_by"),
-        "swap_form": form,
-        "audit": AuditLog.objects.filter(site=site).select_related("user")[:20],
-    }, status=400)
+    return render(request, "monitoring/site_detail.html", _detail_ctx(request, site, swap_form=form), status=400)
+
+
+@require_POST
+@admin_required
+def site_close(request, pk):
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    form = CloseSiteForm(request.POST)
+    if form.is_valid():
+        d = form.cleaned_data
+        with transaction.atomic():
+            close_site(site, request.user, d["reason"], d["closed_on"], d["note"].strip())
+        messages.success(request, f"{site} ditutup permanen dan dipindah ke Arsip. Site tidak lagi dipantau.")
+        return redirect("site_list")
+    return render(request, "monitoring/site_detail.html", _detail_ctx(request, site, close_form=form), status=400)
+
+
+@require_POST
+@admin_required
+def site_restore(request, pk):
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=False)
+    with transaction.atomic():
+        restore_site(site, request.user)
+    messages.success(request, f"{site} dipulihkan dan kembali dipantau. Statusnya Belum terverifikasi sampai probe berikutnya.")
+    return redirect("site_detail", pk=site.pk)
+
+
+@require_POST
+@admin_required
+def site_delete(request, pk):
+    site = get_object_or_404(Site, pk=pk)
+    back = redirect(f"{_url('site_list')}?tab=arsip" if site.is_archived else _url("site_detail", pk=site.pk))
+    if site.has_history():
+        messages.error(request, f"{site} punya riwayat (impor, ganti NVR, atau catatan offline) sehingga tidak bisa "
+                                "dihapus. Pakai Tutup permanen.")
+        return back
+    if request.POST.get("confirm_router", "").strip() != str(site.router_number):
+        messages.error(request, f"Ketik nomor router {site.router_number} untuk konfirmasi hapus.")
+        return back
+    label = f"{site} ({site.target})"
+    with transaction.atomic():
+        site.delete()
+        record_audit(request.user, "delete", None, f"Hapus permanen {label} · salah input, tanpa riwayat")
+    messages.success(request, f"{label} dihapus permanen.")
+    return redirect("site_list")
+
+
+def _url(name, **kwargs):
+    from django.urls import reverse
+    return reverse(name, kwargs=kwargs or None)
+
+
+# --- Pengaturan: alasan offline (Admin) -------------------------------------------
+
+
+@admin_required
+def settings_reasons(request):
+    form = ReasonAddForm()
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "add":
+            form = ReasonAddForm(request.POST)
+            if form.is_valid():
+                d = form.cleaned_data
+                from django.utils.text import slugify
+                code = slugify(d["label"])[:30] or "alasan"
+                base, i = code, 2
+                while OfflineReason.objects.filter(code=code).exists():
+                    code, i = f"{base}-{i}", i + 1
+                locked = OfflineReason.objects.filter(is_locked=True).order_by("order").first()
+                last = OfflineReason.objects.exclude(is_locked=True).order_by("-order").first()
+                order = (last.order + 1) if last else 1
+                if locked and order >= locked.order:
+                    locked.order = order + 1
+                    locked.save(update_fields=["order"])
+                OfflineReason.objects.create(code=code, label=d["label"], excluded=d["excluded"],
+                                             default_review_days=d["default_review_days"], order=order)
+                record_audit(request.user, "reason", None,
+                             f'Tambah alasan "{d["label"]}"' + ("" if d["excluded"] else " · tidak dikecualikan dari Offline")
+                             + f' · default +{d["default_review_days"]} hari')
+                messages.success(request, f'"{d["label"]}" ditambahkan dan langsung muncul di form catatan.')
+                return redirect("settings_reasons")
+        else:
+            _reason_action(request, action)
+            return redirect("settings_reasons")
+    reasons = list(OfflineReason.objects.all())
+    from django.db.models import Count
+    uses = dict(OfflineReason.objects.annotate(n=Count("notes", filter=Q(notes__closed_at__isnull=True)))
+                .values_list("pk", "n"))
+    for r in reasons:
+        r.uses = uses.get(r.pk, 0)
+    return render(request, "monitoring/settings_reasons.html", {
+        "nav": "settings", "tab": "reasons", "reasons": reasons, "form": form,
+        "day_choices": REVIEW_DAY_CHOICES,
+        "active_count": sum(r.is_active for r in reasons), "inactive_count": sum(not r.is_active for r in reasons),
+        "audit": AuditLog.objects.filter(action="reason").select_related("user")[:8],
+    })
+
+
+def _reason_action(request, action):
+    r = OfflineReason.objects.filter(pk=request.POST.get("pk")).first()
+    if r is None:
+        return
+    log = lambda text: record_audit(request.user, "reason", None, text)
+    if action in ("up", "down"):
+        ordered = list(OfflineReason.objects.all())
+        i = ordered.index(r)
+        j = i - 1 if action == "up" else i + 1
+        if 0 <= j < len(ordered):
+            ordered[i], ordered[j] = ordered[j], ordered[i]
+            for n, item in enumerate(ordered, start=1):
+                if item.order != n * 10:
+                    item.order = n * 10
+                    item.save(update_fields=["order"])
+            log(f'Ubah urutan: "{r.label}" ke posisi {j + 1}')
+    elif action == "rename" and not r.is_locked:
+        new = " ".join(request.POST.get("label", "").split())[:60]
+        if len(new) < 3 or OfflineReason.objects.filter(label__iexact=new).exclude(pk=r.pk).exists():
+            messages.error(request, "Nama kosong, terlalu pendek, atau sudah dipakai alasan lain.")
+        elif new != r.label:
+            log(f'Ubah nama "{r.label}" menjadi "{new}"')
+            r.label = new
+            r.save(update_fields=["label"])
+    elif action == "excluded":
+        r.excluded = not r.excluded
+        r.save(update_fields=["excluded"])
+        log(f'"{r.label}" ' + ("dikecualikan" if r.excluded else "tidak lagi dikecualikan") + " dari hitungan Offline")
+    elif action == "days":
+        try:
+            days = int(request.POST.get("days", ""))
+        except ValueError:
+            return
+        if days in dict(REVIEW_DAY_CHOICES):
+            r.default_review_days = days
+            r.save(update_fields=["default_review_days"])
+            log(f'Default tinjau ulang "{r.label}" menjadi +{days} hari')
+    elif action == "active" and not r.is_locked:
+        r.is_active = not r.is_active
+        r.save(update_fields=["is_active"])
+        open_uses = r.notes.filter(closed_at__isnull=True).count()
+        log(("Aktifkan" if r.is_active else "Nonaktifkan") + f' alasan "{r.label}"'
+            + (f" · {open_uses} catatan aktif tetap tersimpan" if not r.is_active and open_uses else ""))
+
+
+# --- Pengaturan: pengguna (Admin) -----------------------------------------------
+
+
+def _active_admins():
+    return [u for u in User.objects.filter(is_active=True).prefetch_related("groups") if role_of(u) == ADMIN]
+
+
+def _user_rows(me):
+    now = timezone.now()
+    secs = {s.user_id: s for s in UserSecurity.objects.all()}
+    rows = []
+    for u in User.objects.prefetch_related("groups").order_by("-is_active", "username"):
+        sec = secs.get(u.pk)
+        if not u.is_active:
+            status, note = "Nonaktif", ""
+        elif sec and sec.is_locked(now):
+            status, note = "Terkunci", f"terbuka otomatis {timezone.localtime(sec.locked_until):%H.%M}"
+        elif sec and sec.must_change_password:
+            status, note = "Wajib ganti password", "Password sementara belum diganti"
+        else:
+            status, note = "Aktif", ""
+        last = timezone.localtime(u.last_login) if u.last_login else None
+        rows.append({
+            "u": u, "role": role_of(u) or "", "status": status, "status_note": note,
+            "locked": status == "Terkunci", "is_me": u.pk == me.pk,
+            "last": f"{last.day} {['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][last.month-1]} {last:%H.%M}" if last else "Belum pernah",
+        })
+    rows.sort(key=lambda r: (not r["u"].is_active, -RANK.get(r["role"], 0), r["u"].username))
+    return rows
+
+
+@never_cache
+@admin_required
+def settings_users(request):
+    form = UserAddForm()
+    notice = None
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "add":
+            form = UserAddForm(request.POST)
+            if form.is_valid():
+                d = form.cleaned_data
+                pw = temp_password()
+                with transaction.atomic():
+                    user = User.objects.create_user(d["username"], password=pw, first_name=d["full_name"])
+                    set_role(user, d["role"])
+                    sec = UserSecurity.for_user(user)
+                    sec.must_change_password = True
+                    sec.save()
+                    record_audit(request.user, "user", None, f"Tambah pengguna {user.username} · {d['role']}")
+                notice = {"title": f"Akun {user.username} dibuat", "username": user.username, "pw": pw}
+                form = UserAddForm()
+        else:
+            result = _user_action(request, action)
+            if isinstance(result, dict):
+                notice = result
+            else:
+                return redirect("settings_users")
+    return render(request, "monitoring/settings_users.html", {
+        "nav": "settings", "tab": "users", "rows": _user_rows(request.user), "form": form, "notice": notice,
+        "roles": ROLES, "lock_minutes": LOCK_MINUTES,
+        "active_count": User.objects.filter(is_active=True).count(),
+        "inactive_count": User.objects.filter(is_active=False).count(),
+        "audit": AuditLog.objects.filter(action="user").select_related("user")[:8],
+    })
+
+
+def _user_action(request, action):
+    target = User.objects.filter(pk=request.POST.get("pk")).first()
+    if target is None:
+        return None
+    me = request.user
+    log = lambda text: record_audit(me, "user", None, text)
+    if action == "role":
+        role = request.POST.get("role")
+        if role not in RANK or role == role_of(target):
+            return None
+        if target.pk == me.pk:
+            messages.error(request, "Anda tidak bisa mengubah role akun sendiri.")
+            return None
+        if target.is_superuser:
+            messages.error(request, f"{target.username} adalah superuser dan selalu Admin.")
+            return None
+        if role_of(target) == ADMIN and target.is_active and len(_active_admins()) <= 1:
+            messages.error(request, "Harus ada minimal satu Admin aktif.")
+            return None
+        old = role_of(target) or "tanpa role"
+        set_role(target, role)
+        log(f"Ubah role {target.username}: {old} → {role}")
+        messages.success(request, f"Role {target.username} sekarang {role}.")
+    elif action == "toggle":
+        if target.pk == me.pk:
+            messages.error(request, "Anda tidak bisa menonaktifkan akun sendiri.")
+            return None
+        if target.is_active and role_of(target) == ADMIN and len(_active_admins()) <= 1:
+            messages.error(request, "Harus ada minimal satu Admin aktif.")
+            return None
+        target.is_active = not target.is_active
+        target.save(update_fields=["is_active"])
+        log(("Aktifkan kembali " if target.is_active else "Nonaktifkan ") + target.username
+            + ("" if target.is_active else " · sesi login yang sedang berjalan diakhiri"))
+        messages.success(request, f"{target.username} {'diaktifkan' if target.is_active else 'dinonaktifkan'}.")
+    elif action == "unlock":
+        sec = UserSecurity.for_user(target)
+        sec.locked_until, sec.failed_logins = None, 0
+        sec.save()
+        log(f"Buka kunci {target.username}")
+        messages.success(request, f"Kunci {target.username} dibuka.")
+    elif action == "reset":
+        pw = temp_password()
+        target.set_password(pw)
+        target.save(update_fields=["password"])
+        sec = UserSecurity.for_user(target)
+        sec.must_change_password, sec.locked_until, sec.failed_logins = True, None, 0
+        sec.save()
+        log(f"Reset password {target.username} · wajib ganti saat login berikutnya")
+        return {"title": f"Password sementara baru untuk {target.get_full_name() or target.username}",
+                "username": target.username, "pw": pw}
+    return None

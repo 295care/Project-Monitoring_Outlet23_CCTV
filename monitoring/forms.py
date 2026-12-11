@@ -84,3 +84,78 @@ class NvrSwapForm(forms.Form):
         if cap is not None and cams is not None and cams > cap:
             self.add_error("camera_count", f"Jumlah kamera ({cams}) melebihi kapasitas {cap} kanal.")
         return data
+
+
+class OperatorSiteForm(forms.ModelForm):
+    """Edit terbatas untuk Operator: jumlah kamera, kapasitas kanal, keterangan."""
+
+    class Meta:
+        model = Site
+        fields = ["camera_count", "channel_capacity", "notes"]
+        widgets = {"camera_count": forms.NumberInput(attrs={"class": "m"})}
+
+
+class CloseSiteForm(forms.Form):
+    reason = forms.ChoiceField(label="Alasan penutupan", choices=[("", "Pilih alasan")] + Site.CLOSE_REASONS)
+    closed_on = forms.DateField(label="Tanggal tutup", widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date", "class": "m"}))
+    note = forms.CharField(label="Catatan", max_length=200, required=False)
+    confirm = forms.BooleanField(label="Saya paham site ini tidak lagi dipantau sampai dipulihkan.")
+
+    def clean_closed_on(self):
+        from django.utils import timezone
+
+        d = self.cleaned_data["closed_on"]
+        if d > timezone.localdate():
+            raise ValidationError("Tanggal tutup tidak boleh di masa depan.")
+        return d
+
+    def clean(self):
+        data = super().clean()
+        if data.get("reason") == "lainnya" and len((data.get("note") or "").strip()) < 5:
+            self.add_error("note", "Untuk alasan Lainnya, tulis catatan singkat.")
+        return data
+
+
+class ReasonAddForm(forms.Form):
+    from .models import REVIEW_DAY_CHOICES
+
+    label = forms.CharField(label="Nama alasan", max_length=60)
+    default_review_days = forms.TypedChoiceField(label="Tinjau ulang default", choices=REVIEW_DAY_CHOICES,
+                                                 coerce=int, initial=7)
+    excluded = forms.BooleanField(label="Kecualikan dari hitungan Offline", required=False, initial=True)
+
+    def clean_label(self):
+        from .models import OfflineReason
+
+        label = " ".join(self.cleaned_data["label"].split())
+        if len(label) < 3:
+            raise ValidationError("Nama alasan minimal 3 huruf.")
+        if OfflineReason.objects.filter(label__iexact=label).exists():
+            raise ValidationError(f'Alasan "{label}" sudah ada.')
+        return label
+
+
+class UserAddForm(forms.Form):
+    from .roles import ROLES
+
+    full_name = forms.CharField(label="Nama lengkap", max_length=150)
+    username = forms.RegexField(
+        label="Username", regex=r"^[a-z0-9._]{3,30}$",
+        help_text="Huruf kecil, angka, titik, atau garis bawah.",
+        error_messages={"invalid": "Username 3–30 karakter: huruf kecil, angka, titik, atau garis bawah."},
+    )
+    role = forms.ChoiceField(label="Role", choices=ROLES, initial="Viewer")
+
+    def clean_full_name(self):
+        name = " ".join(self.cleaned_data["full_name"].split())
+        if len(name) < 3:
+            raise ValidationError("Isi nama lengkap.")
+        return name
+
+    def clean_username(self):
+        from django.contrib.auth import get_user_model
+
+        un = self.cleaned_data["username"].strip().lower()
+        if get_user_model().objects.filter(username__iexact=un).exists():
+            raise ValidationError(f"Username {un} sudah dipakai.")
+        return un

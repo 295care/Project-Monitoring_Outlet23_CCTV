@@ -113,7 +113,7 @@ class Command(BaseCommand):
                 site = Site.objects.filter(site_id=site_id).first() or \
                     Site.objects.filter(nvr_host=host, nvr_port=port).first()
                 is_new = site is None
-                site = site or Site(site_id=site_id)
+                site = site or Site(site_id=site_id, source="import")
                 active_raw = get("active").lower()
                 site.name = get("name") or site.name
                 site.router_number = router

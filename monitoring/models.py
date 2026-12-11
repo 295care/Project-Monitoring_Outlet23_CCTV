@@ -65,8 +65,26 @@ class Site(models.Model):
     )
     inactive_reason = models.CharField("Alasan nonaktif", max_length=120, blank=True)
     notes = models.CharField("Keterangan", max_length=200, blank=True)
+    source = models.CharField(
+        "Asal data", max_length=10, default="manual",
+        choices=[("manual", "Tambah manual"), ("import", "Impor sheet")],
+    )
+    # Tutup permanen (arsip): site keluar dari target dan hitungan dashboard.
+    closed_on = models.DateField("Tanggal tutup", null=True, blank=True)
+    closed_reason = models.CharField("Alasan penutupan", max_length=30, blank=True)
+    closed_note = models.CharField("Catatan penutupan", max_length=200, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    CLOSE_REASONS = [
+        ("tutup", "Outlet tutup permanen"),
+        ("kontrak", "Kontrak sewa berakhir"),
+        ("pindah", "Pindah, diganti site baru"),
+        ("lainnya", "Lainnya"),
+    ]
 
     class Meta:
         ordering = ["router_number"]
@@ -84,6 +102,22 @@ class Site(models.Model):
         return f"R{self.router_number} {self.name}"
 
     # --- turunan -----------------------------------------------------------
+
+    @property
+    def is_archived(self):
+        return self.closed_on is not None
+
+    @property
+    def closed_reason_label(self):
+        return dict(self.CLOSE_REASONS).get(self.closed_reason, self.closed_reason)
+
+    def has_history(self):
+        """Riwayat yang membuat site tidak boleh dihapus permanen."""
+        return (
+            self.source == "import"
+            or self.nvr_history.exclude(reason="awal").exists()
+            or self.offline_notes.exists()
+        )
 
     @property
     def target(self):
@@ -212,6 +246,12 @@ class AuditLog(models.Model):
         ("update", "Edit site"),
         ("nvr_swap", "Ganti NVR"),
         ("import", "Impor"),
+        ("close", "Tutup permanen"),
+        ("restore", "Pulihkan site"),
+        ("delete", "Hapus permanen"),
+        ("note", "Catatan offline"),
+        ("reason", "Alasan offline"),
+        ("user", "Pengguna"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -228,3 +268,86 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.at:%Y-%m-%d %H:%M} {self.summary}"
+
+
+REVIEW_DAY_CHOICES = [(n, f"+{n} hari") for n in (1, 3, 7, 14, 30, 90)]
+
+
+class OfflineReason(models.Model):
+    """Pilihan alasan offline. Diatur Admin; tidak dihapus, hanya dinonaktifkan."""
+
+    code = models.SlugField(max_length=40, unique=True)
+    label = models.CharField("Nama alasan", max_length=60, unique=True)
+    excluded = models.BooleanField(
+        "Dikecualikan dari Offline", default=True,
+        help_text="Site dengan alasan ini masuk kartu Offline diketahui.",
+    )
+    default_review_days = models.PositiveSmallIntegerField(
+        "Tinjau ulang default", choices=REVIEW_DAY_CHOICES, default=7
+    )
+    is_active = models.BooleanField(default=True)
+    is_locked = models.BooleanField(default=False, help_text="Alasan wajib (Lainnya), tidak bisa diubah nama atau dinonaktifkan.")
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.label
+
+
+class OfflineNote(models.Model):
+    """Catatan kenapa site offline. Satu catatan aktif per site; sisanya riwayat."""
+
+    CLOSE_CHOICES = [
+        ("online", "Ditutup otomatis, NVR online lagi"),
+        ("replaced", "Diganti catatan baru"),
+        ("removed", "Dihapus"),
+        ("archived", "Site ditutup permanen"),
+    ]
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="offline_notes")
+    reason = models.ForeignKey(OfflineReason, on_delete=models.PROTECT, related_name="notes")
+    note = models.CharField("Catatan", max_length=300, blank=True)
+    review_on = models.DateField("Tinjau ulang pada")
+    created_at = models.DateTimeField(default=timezone.now)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    close_reason = models.CharField(max_length=10, choices=CLOSE_CHOICES, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site"], condition=models.Q(closed_at__isnull=True), name="one_open_note_per_site"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.site} · {self.reason}"
+
+    def is_expired(self, today=None):
+        today = today or timezone.localdate()
+        return self.review_on < today
+
+
+class UserSecurity(models.Model):
+    """Data keamanan login per akun: wajib ganti password dan kunci setelah salah password."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="security")
+    must_change_password = models.BooleanField(default=False)
+    failed_logins = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    def is_locked(self, now=None):
+        return bool(self.locked_until and self.locked_until > (now or timezone.now()))
+
+    @classmethod
+    def for_user(cls, user):
+        obj, _ = cls.objects.get_or_create(user=user)
+        return obj

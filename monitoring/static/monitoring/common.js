@@ -75,6 +75,7 @@
       if (onTick) onTick(left, last, failed);
     }, 1000);
     load();
+    return { refresh: load };
   }
 
   window.NOC = { el: el, durText: durText, durClass: durClass, wibClock: wibClock, ageText: ageText, poll: poll };

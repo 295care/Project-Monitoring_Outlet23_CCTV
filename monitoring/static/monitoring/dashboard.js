@@ -2,11 +2,12 @@
   "use strict";
   var N = window.NOC, el = N.el;
   var LIMIT = 25;
-  var state = { filter: null, view: "table", q: "", showAll: false };
+  var state = { filter: null, view: "table", q: "", rf: "all", showAll: false };
+  var poller = null, editing = null;
   var data = null;
   var $ = function (id) { return document.getElementById(id); };
-  var RANK = { offline: 0, unknown: 1, online: 2, inactive: 3 };
-  var TITLES = { offline: "Outlet offline", online: "Outlet online", unknown: "Belum terverifikasi", all: "Semua site" };
+  var RANK = { offline: 0, known: 1, unknown: 2, online: 3, inactive: 4 };
+  var TITLES = { offline: "Outlet offline", known: "Offline diketahui", online: "Outlet online", unknown: "Belum terverifikasi", all: "Semua site" };
 
   function matches(s, q) {
     if (!q) return true;
@@ -14,13 +15,14 @@
     if (String(s.router) === q || ("router " + s.router).indexOf(q) >= 0 || ("r" + s.router) === q) return true;
     if (s.sn && s.sn.toLowerCase().indexOf(q) >= 0) return true;
     if (s.target.indexOf(q) >= 0) return true;
+    if (s.note && (s.note.text.toLowerCase().indexOf(q) >= 0 || s.note.reason.toLowerCase().indexOf(q) >= 0)) return true;
     return s.site_id.toLowerCase().indexOf(q) >= 0;
   }
 
   function sortSites(a, b) {
     var r = RANK[a.status] - RANK[b.status];
     if (r) return r;
-    if (a.status === "offline") {
+    if (a.status === "offline" || a.status === "known") {
       // gangguan terlama di atas; yang jam mulainya belum diketahui di bawahnya
       var am = a.duration_min === null ? -1 : a.duration_min, bm = b.duration_min === null ? -1 : b.duration_min;
       if (am !== bm) return bm - am;
@@ -31,10 +33,40 @@
   function statusCell(s) {
     var badge;
     if (s.status === "offline") badge = el("span", { cls: "st-off", text: "OFFLINE" });
+    else if (s.status === "known") badge = el("span", { cls: "st-known", text: "OFFLINE · DIKETAHUI" });
     else if (s.status === "online") badge = el("span", { cls: "st-on", text: "ONLINE" });
     else if (s.status === "unknown") badge = el("span", { cls: "st-unk", text: "BELUM TERVERIFIKASI" });
     else badge = el("span", { cls: "st-ina", text: "NONAKTIF" });
     return el("td", null, [badge, el("div", { cls: "tiny muted", style: "margin-top:3px", text: s.reason })]);
+  }
+
+  function rfMatch(s) {
+    if (state.rf === "all") return true;
+    if (state.rf === "none") return s.status === "offline" && !s.note;
+    if (state.rf === "expired") return !!(s.note && s.note.expired);
+    return !!(s.note && s.note.reason_code === state.rf);
+  }
+
+  function noteCell(s) {
+    var canNote = data.can_note && (s.status === "offline" || s.status === "known");
+    var btn = canNote ? el("button", { type: "button", cls: "btn small", style: "margin-top:4px", text: s.note ? "Ubah catatan" : "Catat alasan",
+      "aria-label": (s.note ? "Ubah catatan " : "Catat alasan offline ") + s.name }) : null;
+    if (btn) btn.addEventListener("click", function () { openNote(s); });
+    if (!s.note) {
+      return el("td", { cls: "note-cell" }, [
+        el("span", { cls: s.status === "offline" ? "warn small" : "faint", text: s.status === "offline" ? "Belum ada catatan" : "—" }),
+        btn ? el("div", null, [btn]) : null
+      ]);
+    }
+    var n = s.note;
+    var cls = n.expired ? "exp" : (n.excluded ? "excl" : "incl");
+    var title = (n.expired ? "Tinjau ulang lewat · " : "") + n.reason + (!n.expired && !n.excluded ? " · tetap dihitung Offline" : "");
+    return el("td", { cls: "note-cell" }, [
+      el("div", { cls: "t1 " + cls, text: title }),
+      n.text ? el("div", { text: n.text }) : null,
+      el("div", { cls: "tiny " + (n.expired ? "exp" : "muted"), text: n.by + " · " + n.at_label + " · tinjau " + n.review_label }),
+      btn ? el("div", null, [btn]) : null
+    ]);
   }
 
   function camCell(s) {
@@ -63,14 +95,14 @@
       el("div", { cls: "m tiny muted", style: "font-weight:400", text: s.site_id + " · " + s.target + (s.dup_name ? " · nama ganda" : "") })
     ]);
     var sn = el("td", null, [el("span", { cls: "m small" + (s.sn ? "" : " warn"), text: s.sn || "belum diisi" })]);
-    var dur = el("td", null, [el("span", { cls: "m " + N.durClass(s.duration_min, th), text: N.durText(s.duration_min) })]);
+    var dur = el("td", null, [el("span", { cls: "m " + (s.status === "known" ? "muted" : N.durClass(s.duration_min, th)), text: N.durText(s.duration_min) })]);
     var action = s.live_view_url
       ? el("a", { cls: "live", href: s.live_view_url, target: "_blank", rel: "noopener noreferrer", "aria-label": "Live View " + s.name }, [playIcon(), "Live View"])
       : el("span", { cls: "faint", text: "—" });
     return el("tr", null, [
       name,
       el("td", { cls: "m", style: "font-size:14px;font-weight:500", text: String(s.router) }),
-      statusCell(s), camCell(s), sn,
+      statusCell(s), noteCell(s), camCell(s), sn,
       el("td", { cls: "m", text: s.since_label || "—" }),
       dur,
       el("td", null, [action])
@@ -88,6 +120,7 @@
     if (!data) return;
     var c = data.counts, th = data.thresholds;
     $("n-offline").textContent = c.offline;
+    $("n-known").textContent = c.known;
     $("n-online").textContent = c.online;
     $("n-total").textContent = c.total;
     $("n-unknown").textContent = c.unknown;
@@ -96,7 +129,7 @@
     $("source-note").textContent = (data.source === "sample" ? "status dari DATA CONTOH" : "status dari Prometheus") +
       (c.inactive ? " · " + c.inactive + " site nonaktif tidak dihitung" : "") + targetNote(data.targets);
     $("card-offline").classList.toggle("hot", c.offline > 0);
-    $("off-note").textContent = c.offline > 0 ? "Probe berjalan, web NVR gagal merespons" : "Tidak ada gangguan";
+    $("off-note").textContent = c.offline > 0 ? "Web NVR gagal merespons dan belum ada alasan" : "Tidak ada gangguan tanpa alasan";
     $("hdr").classList.toggle("alarm", c.offline > 0);
     $("hdr-alarm").hidden = c.offline === 0;
     $("hdr-alarm").textContent = c.offline + " GANGGUAN AKTIF";
@@ -106,13 +139,14 @@
     document.querySelectorAll(".t-crit").forEach(function (n) { n.textContent = th.crit; });
 
     if (state.filter === null) state.filter = c.offline > 0 ? "offline" : "all";
-    ["offline", "online", "unknown"].forEach(function (f) {
+    fillReasonFilter();
+    ["offline", "known", "online", "unknown"].forEach(function (f) {
       $("card-" + f).setAttribute("aria-pressed", String(state.filter === f));
     });
 
     var q = state.q.trim().toLowerCase();
     var scope = data.sites.filter(function (s) { return matches(s, q); });
-    var match = scope.filter(function (s) { return state.filter === "all" || s.status === state.filter; }).sort(sortSites);
+    var match = scope.filter(function (s) { return (state.filter === "all" || s.status === state.filter) && rfMatch(s); }).sort(sortSites);
 
     $("tbl-name").textContent = TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
@@ -126,7 +160,7 @@
 
     var tiles = $("tiles");
     tiles.replaceChildren.apply(tiles, scope.slice().sort(function (a, b) { return a.router - b.router; }).map(function (s) {
-      return el("div", { cls: "tile " + s.status, title: s.name + " · router " + s.router + " · " + s.reason }, [
+      return el("div", { cls: "tile " + s.status, title: s.name + " · router " + s.router + " · " + (s.note ? s.note.reason : s.reason) }, [
         el("b", { cls: "m", text: String(s.router) }), el("span", { text: s.name })
       ]);
     }));
@@ -140,7 +174,8 @@
         el("span", { cls: "m", style: "color:#4fd18b", text: x.at_label }),
         el("span", { cls: "full" }, ["Gangguan ", el("span", { cls: "m", text: N.durText(x.duration_min) }),
           " · mulai ", el("span", { cls: "m", text: x.from_label }),
-          x.sn ? " · SN " : "", x.sn ? el("span", { cls: "m", text: x.sn }) : null])
+          x.sn ? " · SN " : "", x.sn ? el("span", { cls: "m", text: x.sn }) : null,
+          x.note_closed ? el("div", { cls: "tiny", style: "color:#c7cffd", text: "Catatan offline ditutup otomatis" }) : null])
       ]);
     }) : [el("li", { cls: "muted small", text: "Belum ada outlet yang pulih hari ini." })]);
 
@@ -164,7 +199,131 @@
     }
   }
 
-  N.poll(function (d, ok, err) {
+  /* --- Filter alasan dan form catatan offline --- */
+  var reasonKey = "";
+  function fillReasonFilter() {
+    var key = data.reasons.map(function (r) { return r.code + r.label; }).join("|");
+    if (key === reasonKey) return;
+    reasonKey = key;
+    var sel = $("rf");
+    Array.prototype.slice.call(sel.options, 3).forEach(function (o) { o.remove(); });
+    data.reasons.forEach(function (r) { sel.appendChild(el("option", { value: r.code, text: r.label })); });
+    sel.value = state.rf;
+    if (sel.value !== state.rf) { state.rf = "all"; sel.value = "all"; }
+    var rs = $("note-reason");
+    Array.prototype.slice.call(rs.options, 1).forEach(function (o) { o.remove(); });
+    data.reasons.forEach(function (r) { rs.appendChild(el("option", { value: r.code, text: r.label })); });
+  }
+
+  function addDays(iso, n) {
+    var d = new Date(iso + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  function fmtDate(iso) {
+    var m = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    var p = iso.split("-");
+    return parseInt(p[2], 10) + " " + m[parseInt(p[1], 10) - 1] + " " + p[0];
+  }
+  function reasonBy(code) { return data.reasons.filter(function (r) { return r.code === code; })[0]; }
+
+  function updateHints() {
+    var r = reasonBy($("note-reason").value);
+    $("note-hint").textContent = r
+      ? (r.excluded ? "Masuk Offline diketahui" : "Tetap dihitung Offline") + " · default tinjau +" + r.days + " hari · daftar diatur Admin"
+      : "Daftar alasan diatur Admin di Pengaturan → Alasan offline";
+    var v = $("note-review").value;
+    $("note-review-hint").textContent = v ? "Tinjau ulang " + fmtDate(v) + ". Lewat tanggal ini, site kembali dihitung Offline sampai catatan diperbarui." : "";
+  }
+
+  function showMsg(text) { $("note-msg").textContent = text || ""; $("note-msg").hidden = !text; }
+
+  function renderHist(items) {
+    var ul = $("note-hist");
+    var past = items.filter(function (h) { return !h.open; });
+    ul.replaceChildren.apply(ul, past.length ? past.map(function (h) {
+      return el("li", { style: "display:block" }, [
+        el("strong", { text: h.reason }), h.text ? " · " + h.text : "",
+        el("div", { cls: "tiny muted", text: h.by + " · " + h.at_label + " · " + h.closed_label })
+      ]);
+    }) : [el("li", { cls: "muted", style: "display:block", text: "Belum ada riwayat untuk site ini." })]);
+  }
+
+  function noteUrl(base, pk) { return base.replace("/0/", "/" + pk + "/"); }
+  function csrf() { var m = document.querySelector('meta[name="csrf-token"]'); return m ? m.content : ""; }
+
+  function openNote(s) {
+    editing = s;
+    var n = s.note;
+    $("note-title").textContent = "Catatan offline · " + s.name;
+    $("note-sub").textContent = "Router " + s.router + (s.since_label ? " · offline sejak " + s.since_label + " (" + N.durText(s.duration_min) + ")" : "");
+    $("note-reason").value = n ? n.reason_code : "";
+    $("note-text").value = n ? n.text : "";
+    $("note-review").value = n ? n.review_on : addDays(data.today, 7);
+    $("note-review").min = data.today;
+    $("note-review").max = addDays(data.today, 90);
+    $("note-remove").hidden = !n;
+    $("note-cur").hidden = !n;
+    $("note-cur").textContent = n ? "Dicatat " + n.by + " · " + n.at_label : "";
+    showMsg("");
+    updateHints();
+    renderHist([]);
+    $("note-dlg").showModal();
+    fetch(noteUrl(window.NOTE_URL, s.pk), { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (editing === s) renderHist(d.history || []); })
+      .catch(function () {});
+  }
+
+  function send(url, body) {
+    return fetch(url, { method: "POST", credentials: "same-origin", headers: { "X-CSRFToken": csrf() }, body: body })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok && d.ok, d: d }; }); });
+  }
+
+  var quick = $("note-quick");
+  [[3, "+3 hari"], [7, "+7 hari"], [30, "+30 hari"]].forEach(function (q) {
+    var b = el("button", { type: "button", cls: "btn small", text: q[1] });
+    b.addEventListener("click", function () { $("note-review").value = addDays(data.today, q[0]); showMsg(""); updateHints(); });
+    quick.appendChild(b);
+  });
+  $("note-reason").addEventListener("change", function (e) {
+    var r = reasonBy(e.target.value);
+    if (r) $("note-review").value = addDays(data.today, r.days);
+    showMsg(""); updateHints();
+  });
+  $("note-review").addEventListener("input", function () { showMsg(""); updateHints(); });
+  $("note-cancel").addEventListener("click", function () { $("note-dlg").close(); });
+  $("note-dlg").addEventListener("close", function () { editing = null; });
+  $("note-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!editing) return;
+    var reason = $("note-reason").value, text = $("note-text").value.trim(), review = $("note-review").value;
+    if (!reason) return showMsg("Pilih alasan offline.");
+    if (reason === "lainnya" && text.length < 5) return showMsg("Untuk alasan Lainnya, tulis catatan singkat.");
+    if (!review || review < data.today) return showMsg("Tanggal tinjau ulang tidak boleh sebelum hari ini.");
+    var body = new FormData();
+    body.append("reason", reason); body.append("note", text); body.append("review_on", review);
+    send(noteUrl(window.NOTE_URL, editing.pk), body).then(function (res) {
+      if (!res.ok) return showMsg(res.d.error || "Gagal menyimpan catatan.");
+      $("note-dlg").close();
+      poller.refresh();
+    }).catch(function () { showMsg("Gagal menyimpan catatan. Periksa koneksi lalu coba lagi."); });
+  });
+  $("note-remove").addEventListener("click", function () {
+    if (!editing) return;
+    send(noteUrl(window.NOTE_DEL_URL, editing.pk), new FormData()).then(function (res) {
+      if (!res.ok) return showMsg("Catatan tidak ditemukan atau sudah ditutup.");
+      $("note-dlg").close();
+      poller.refresh();
+    }).catch(function () { showMsg("Gagal menghapus catatan."); });
+  });
+  $("rf").addEventListener("change", function (e) {
+    state.rf = e.target.value; state.showAll = false;
+    if (state.rf !== "all") state.filter = "all";
+    render();
+  });
+
+  poller = N.poll(function (d, ok, err) {
     if (d) data = d;
     render();
     setBanner(ok, err);

@@ -38,6 +38,7 @@ ONLINE = "online"
 OFFLINE = "offline"
 UNKNOWN = "unknown"
 INACTIVE = "inactive"
+KNOWN = "known"  # offline dengan alasan tercatat yang dikecualikan
 
 
 @dataclass

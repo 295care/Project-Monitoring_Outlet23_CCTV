@@ -47,15 +47,18 @@
     return !!(s.note && s.note.reason_code === state.rf);
   }
 
+  function noteButton(s) {
+    if (!(data.can_note && (s.status === "offline" || s.status === "known"))) return null;
+    var btn = el("button", { type: "button", cls: "btn small", text: s.note ? "Ubah catatan" : "Catat alasan",
+      "aria-label": (s.note ? "Ubah catatan " : "Catat alasan offline ") + s.name });
+    btn.addEventListener("click", function () { openNote(s); });
+    return btn;
+  }
+
   function noteCell(s) {
-    var canNote = data.can_note && (s.status === "offline" || s.status === "known");
-    var btn = canNote ? el("button", { type: "button", cls: "btn small", style: "margin-top:4px", text: s.note ? "Ubah catatan" : "Catat alasan",
-      "aria-label": (s.note ? "Ubah catatan " : "Catat alasan offline ") + s.name }) : null;
-    if (btn) btn.addEventListener("click", function () { openNote(s); });
     if (!s.note) {
       return el("td", { cls: "note-cell" }, [
-        el("span", { cls: s.status === "offline" ? "warn small" : "faint", text: s.status === "offline" ? "Belum ada catatan" : "—" }),
-        btn ? el("div", null, [btn]) : null
+        el("span", { cls: s.status === "offline" ? "warn small" : "faint", text: s.status === "offline" ? "Belum ada catatan" : "—" })
       ]);
     }
     var n = s.note;
@@ -64,9 +67,19 @@
     return el("td", { cls: "note-cell" }, [
       el("div", { cls: "t1 " + cls, text: title }),
       n.text ? el("div", { text: n.text }) : null,
-      el("div", { cls: "tiny " + (n.expired ? "exp" : "muted"), text: n.by + " · " + n.at_label + " · tinjau " + n.review_label }),
-      btn ? el("div", null, [btn]) : null
+      el("div", { cls: "tiny " + (n.expired ? "exp" : "muted"), text: n.by + " · " + n.at_label + " · tinjau " + n.review_label })
     ]);
+  }
+
+  function actionCell(s) {
+    var items = [];
+    var btn = noteButton(s);
+    if (btn) items.push(btn);
+    if (s.live_view_url) {
+      items.push(el("a", { cls: "live", href: s.live_view_url, target: "_blank", rel: "noopener noreferrer", "aria-label": "Live View " + s.name }, [playIcon(), "Live View"]));
+    }
+    if (!items.length) items.push(el("span", { cls: "faint", text: "—" }));
+    return el("td", null, [el("div", { cls: "actions" }, items)]);
   }
 
   function camCell(s) {
@@ -96,16 +109,13 @@
     ]);
     var sn = el("td", null, [el("span", { cls: "m small" + (s.sn ? "" : " warn"), text: s.sn || "belum diisi" })]);
     var dur = el("td", null, [el("span", { cls: "m " + (s.status === "known" ? "muted" : N.durClass(s.duration_min, th)), text: N.durText(s.duration_min) })]);
-    var action = s.live_view_url
-      ? el("a", { cls: "live", href: s.live_view_url, target: "_blank", rel: "noopener noreferrer", "aria-label": "Live View " + s.name }, [playIcon(), "Live View"])
-      : el("span", { cls: "faint", text: "—" });
     return el("tr", null, [
       name,
       el("td", { cls: "m", style: "font-size:14px;font-weight:500", text: String(s.router) }),
       statusCell(s), noteCell(s), camCell(s), sn,
       el("td", { cls: "m", text: s.since_label || "—" }),
       dur,
-      el("td", null, [action])
+      actionCell(s)
     ]);
   }
 

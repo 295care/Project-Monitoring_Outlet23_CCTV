@@ -17,7 +17,7 @@ from .models import REVIEW_DAY_CHOICES, AuditLog, NvrRecord, OfflineReason, Site
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
-from .services import (close_site, dashboard_payload, inventory_findings, monitored_sites, note_history,
+from .services import (close_site, dashboard_payload, duplicate_routers, inventory_findings, monitored_sites, note_history,
                        record_audit, remove_offline_note, restore_site, save_offline_note, swap_nvr,
                        target_findings)
 
@@ -85,6 +85,14 @@ def site_list(request):
             filt |= Q(router_number=int(q))
         sites = sites.filter(filt)
     active = monitored_sites()
+    dup_map = duplicate_routers(active)
+    dup_only = tab == "aktif" and request.GET.get("dup") == "1"
+    if tab == "aktif":
+        sites = list(sites)
+        for s in sites:
+            s.dup_with = dup_map.get(s.pk, [])
+        if dup_only:
+            sites = sorted((s for s in sites if s.dup_with), key=lambda s: (s.name.strip().lower(), s.router_number))
     findings = inventory_findings(active) + target_findings(st.get_snapshot(active)) if tab == "aktif" else []
     archived = list(sites.select_related("closed_by")) if tab == "arsip" else []
     for s in archived:
@@ -92,7 +100,7 @@ def site_list(request):
     return render(request, "monitoring/site_list.html", {
         "nav": "sites", "tab": tab,
         "sites": sites if tab == "aktif" else archived,
-        "q": q,
+        "q": q, "dup_only": dup_only, "dup_total": len(dup_map),
         "total": len(active),
         "archived_total": Site.objects.filter(closed_on__isnull=False).count(),
         "findings": findings,

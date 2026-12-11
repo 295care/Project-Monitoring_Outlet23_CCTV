@@ -332,3 +332,18 @@ class AssetVersionTests(TestCase):
         from monitoring.templatetags.assets import asset
         url = asset("monitoring/app.css")
         self.assertRegex(url, r"app\.css\?v=[0-9a-f]{10}$")
+
+
+class DuplicateNameTests(Base):
+    def test_duplicate_names_flagged_in_api_and_site_list(self):
+        Site.objects.filter(pk=self.c.pk).update(name=" site 1 ")
+        self.client.force_login(self.op)
+        data = self.api()
+        self.assertEqual(self.row(data, self.a)["dup_with"], [3])
+        self.assertEqual(self.row(data, self.c)["dup_with"], [1])
+        self.assertEqual(self.row(data, self.b)["dup_with"], [])
+        r = self.client.get(reverse("site_list"))
+        self.assertContains(r, "Juga dipakai Router 3")
+        self.assertContains(r, "Nama ganda · ")
+        r = self.client.get(reverse("site_list") + "?dup=1")
+        self.assertEqual([s.pk for s in r.context["sites"]], [self.a.pk, self.c.pk])

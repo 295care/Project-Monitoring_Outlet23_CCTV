@@ -34,9 +34,19 @@ def minutes_between(start, end):
     return max(0, int((end - start).total_seconds() // 60))
 
 
-def duplicate_names(sites):
-    counts = Counter(s.name.strip().lower() for s in sites if s.name.strip())
-    return {name for name, n in counts.items() if n > 1}
+def duplicate_routers(sites):
+    """{pk: [router lain dengan nama outlet yang sama]} untuk site bernama ganda."""
+    groups = {}
+    for site in sites:
+        key = site.name.strip().lower()
+        if key:
+            groups.setdefault(key, []).append(site)
+    out = {}
+    for group in groups.values():
+        if len(group) > 1:
+            for site in group:
+                out[site.pk] = sorted(o.router_number for o in group if o.pk != site.pk)
+    return out
 
 
 def monitored_sites():
@@ -93,7 +103,7 @@ def dashboard_payload(now=None, user=None):
     today = timezone.localdate(now)
     sites = monitored_sites()
     snap = st.get_snapshot(sites)
-    dup_names = duplicate_names(sites)
+    dup_routers = duplicate_routers(sites)
     open_notes = {
         n.site_id: n for n in OfflineNote.objects.filter(closed_at__isnull=True, site__in=sites)
         .select_related("reason", "created_by")
@@ -115,7 +125,8 @@ def dashboard_payload(now=None, user=None):
             "pk": site.pk,
             "site_id": site.site_id,
             "name": site.name or "(tanpa nama)",
-            "dup_name": site.name.strip().lower() in dup_names,
+            "dup_name": site.pk in dup_routers,
+            "dup_with": dup_routers.get(site.pk, []),
             "router": site.router_number,
             "target": site.target,
             "status": status,

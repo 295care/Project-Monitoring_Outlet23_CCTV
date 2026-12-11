@@ -6,6 +6,8 @@ dan waktu pengecekan tetap berasal dari Prometheus, tidak disimpan di sini.
 Password NVR sengaja tidak punya kolom.
 """
 
+import re
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -21,6 +23,18 @@ def normalize_sn(value):
     return (value or "").strip().upper().replace(" ", "")
 
 
+def normalize_probe_target(value):
+    """'http://203.0.113.10:3881/' -> '203.0.113.10:3881'. Kosong tetap kosong."""
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    raw = re.sub(r"^[a-z]+://", "", raw, flags=re.I).rstrip("/")
+    m = re.fullmatch(r"([A-Za-z0-9.\-]+):(\d{1,5})", raw)
+    if not m or not 1 <= int(m.group(2)) <= 65535:
+        raise ValueError(raw)
+    return f"{m.group(1).lower()}:{int(m.group(2))}"
+
+
 class Site(models.Model):
     site_id = models.CharField(
         "ID site", max_length=20, unique=True,
@@ -34,6 +48,11 @@ class Site(models.Model):
     nvr_port = models.PositiveIntegerField(
         "Port web NVR", default=80,
         validators=[MinValueValidator(1), MaxValueValidator(65535)],
+    )
+    probe_target = models.CharField(
+        "Alamat probe", max_length=120, blank=True,
+        help_text="IP publik dan port yang dicek Prometheus, mis. 203.0.113.10:3881. "
+                  "Dipakai untuk mencocokkan status.",
     )
     nvr_sn = models.CharField("SN NVR", max_length=40, blank=True)
     channel_capacity = models.PositiveSmallIntegerField(
@@ -54,6 +73,10 @@ class Site(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["nvr_host", "nvr_port"], name="unique_nvr_target"
+            ),
+            models.UniqueConstraint(
+                fields=["probe_target"], condition=~models.Q(probe_target=""),
+                name="unique_probe_target",
             ),
         ]
 
@@ -110,6 +133,18 @@ class Site(models.Model):
                 errors["nvr_host"] = (
                     f"Alamat {self.target} sudah dipakai {other}."
                 )
+
+        try:
+            self.probe_target = normalize_probe_target(self.probe_target)
+        except ValueError:
+            errors["probe_target"] = "Format alamat probe harus IP:port, mis. 203.0.113.10:3881."
+        if self.probe_target and "probe_target" not in errors:
+            other = Site.objects.filter(probe_target=self.probe_target)
+            if self.pk:
+                other = other.exclude(pk=self.pk)
+            other = other.first()
+            if other:
+                errors["probe_target"] = f"Alamat probe {self.probe_target} sudah dipakai {other}."
 
         if self.nvr_sn:
             other = Site.objects.filter(nvr_sn=self.nvr_sn)

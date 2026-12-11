@@ -167,8 +167,9 @@ def parse_rfc3339(value):
 
 class SiteMatcher:
     """
-    Cocokkan seri Prometheus ke site. Urutan: label ID site, alamat host:port,
-    host saja (jika unik), lalu label nomor router (jika diatur dan unik).
+    Cocokkan seri Prometheus ke site. Urutan: label ID site, alamat probe
+    (IP publik:port gateway), alamat web NVR host:port, host NVR saja (jika unik),
+    lalu label nomor router (jika diatur dan unik). Nama outlet tidak dipakai.
     """
 
     def __init__(self, sites, site_id_label, router_label=""):
@@ -176,6 +177,11 @@ class SiteMatcher:
         self.router_label = router_label
         self.by_site_id = {s.site_id: s for s in sites}
         self.by_target = {(s.nvr_host, s.nvr_port): s for s in sites}
+        self.by_probe = {}
+        for s in sites:
+            if getattr(s, "probe_target", ""):
+                host, _, port = s.probe_target.rpartition(":")
+                self.by_probe[(host, int(port))] = s
         by_host, by_router = {}, {}
         for s in sites:
             by_host.setdefault(s.nvr_host, []).append(s)
@@ -188,6 +194,8 @@ class SiteMatcher:
         if sid and sid in self.by_site_id:
             return self.by_site_id[sid]
         host, port = parse_instance(labels.get("instance", ""))
+        if host is not None and port is not None and (host, port) in self.by_probe:
+            return self.by_probe[(host, port)]
         if host is not None:
             if port is not None and (host, port) in self.by_target:
                 return self.by_target[(host, port)]

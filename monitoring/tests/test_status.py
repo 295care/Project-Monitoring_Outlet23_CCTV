@@ -183,3 +183,45 @@ class SampleSourceTests(TestCase):
         s = Site.objects.create(site_id="S23-001", name="A", router_number=1, nvr_host="192.168.31.100")
         snap = st.SampleSource().snapshot([s])
         self.assertEqual(snap.statuses[s.pk].status, st.UNKNOWN)
+
+
+class ProbeTargetTests(TestCase):
+    """Prometheus mengecek IP publik gateway + port dari ISP, bukan IP lokal NVR."""
+
+    def test_normalize(self):
+        from monitoring.models import normalize_probe_target as n
+        self.assertEqual(n("http://203.0.113.10:3881/"), "203.0.113.10:3881")
+        self.assertEqual(n(" 203.0.113.10:03882 "), "203.0.113.10:3882")
+        self.assertEqual(n(""), "")
+        for bad in ("203.0.113.10", "203.0.113.10:99999", "a b:1"):
+            with self.assertRaises(ValueError):
+                n(bad)
+
+    def test_validation_and_uniqueness(self):
+        from django.core.exceptions import ValidationError
+        a = Site(site_id="S23-001", name="A", router_number=1, nvr_host="192.168.31.100",
+                 probe_target="http://203.0.113.10:3881/")
+        a.full_clean()
+        a.save()
+        self.assertEqual(a.probe_target, "203.0.113.10:3881")
+        b = Site(site_id="S23-002", name="B", router_number=2, nvr_host="192.168.32.100",
+                 probe_target="203.0.113.10:3881")
+        with self.assertRaises(ValidationError) as ctx:
+            b.full_clean()
+        self.assertIn("probe_target", ctx.exception.message_dict)
+
+    def test_matches_by_probe_target_even_with_same_outlet_name(self):
+        a = Site.objects.create(site_id="S23-001", name="Muntilan", router_number=1,
+                                nvr_host="192.168.31.100", probe_target="203.0.113.10:3881")
+        b = Site.objects.create(site_id="S23-002", name="Muntilan", router_number=2,
+                                nvr_host="192.168.32.100", probe_target="203.0.113.10:3882")
+        result = [
+            vec("http://203.0.113.10:3881/", "1", site="Muntilan", gateway="203.0.113.10", monitor_mode="alert"),
+            vec("http://203.0.113.10:3882/", "0", site="Muntilan", gateway="203.0.113.10", monitor_mode="alert"),
+        ]
+        cfg = dict(CFG, ROUTER_LABEL="", GROUP_LABEL="monitor_mode")
+        snap = st.PrometheusSource(client=FakeClient({"probe_success": result}), cfg=cfg).snapshot([a, b], now=NOW)
+        self.assertEqual(snap.statuses[a.pk].status, st.ONLINE)
+        self.assertEqual(snap.statuses[b.pk].status, st.OFFLINE)
+        self.assertEqual(snap.targets.matched, 2)
+        self.assertEqual(snap.targets.by_group, {"alert": 2})

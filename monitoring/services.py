@@ -134,6 +134,11 @@ def inventory_findings(sites):
     if no_cam:
         sample = ", ".join(str(s.router_number) for s in no_cam[:8])
         findings.append(f"{len(no_cam)} site belum punya data kamera atau kapasitas kanal (router {sample}).")
+    no_probe = [s for s in sites if s.is_active and not s.probe_target]
+    if no_probe:
+        sample = ", ".join(str(s.router_number) for s in no_probe[:8])
+        findings.append(f"{len(no_probe)} site aktif belum punya alamat probe (router {sample}"
+                        f"{'…' if len(no_probe) > 8 else ''}). Statusnya tidak bisa dicocokkan dengan Prometheus.")
     unnamed = [s for s in sites if not s.name.strip()]
     if unnamed:
         findings.append("Router tanpa nama outlet: " + ", ".join(str(s.router_number) for s in unnamed) + ".")

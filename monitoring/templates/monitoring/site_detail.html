@@ -17,6 +17,7 @@
         <dt>SN</dt><dd class="{% if not site.nvr_sn %}warn{% endif %}">{{ site.nvr_sn|default:"belum diisi" }}</dd>
         <dt>Kamera / kanal</dt><dd class="{% if site.is_near_full %}warn{% endif %}">{{ site.camera_count|default_if_none:"—" }} / {{ site.channel_capacity|default_if_none:"—" }}</dd>
         <dt>Web NVR</dt><dd>{{ site.target }}</dd>
+        <dt>Alamat probe</dt><dd>{{ site.probe_target|default:"belum diisi" }}</dd>
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>

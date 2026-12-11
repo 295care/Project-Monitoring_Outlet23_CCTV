@@ -33,7 +33,7 @@
               {% elif s.notes %}<div class="tiny muted">{{ s.notes }}</div>{% endif %}
             </th>
             <td class="m">{{ s.router_number }}</td>
-            <td class="m small">{{ s.target }}</td>
+            <td class="m small">{{ s.target }}{% if s.probe_target %}<div class="tiny muted">probe {{ s.probe_target }}</div>{% else %}<div class="tiny warn">alamat probe kosong</div>{% endif %}</td>
             <td class="m{% if s.is_near_full %} warn{% endif %}">{% if s.camera_count is not None %}{{ s.camera_count }}{% if s.channel_capacity %}/{{ s.channel_capacity }}{% endif %}{% else %}<span class="faint">—</span>{% endif %}</td>
             <td class="m small{% if not s.nvr_sn %} warn{% endif %}">{{ s.nvr_sn|default:"belum diisi" }}</td>
             <td style="white-space:nowrap">

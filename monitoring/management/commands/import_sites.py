@@ -6,8 +6,14 @@ jalankan perintah ini. Default-nya hanya simulasi (dry run); tambahkan
 --commit untuk benar-benar menyimpan.
 
 Kolom yang dikenali (huruf besar/kecil bebas):
-  router, nama | outlet, ip, port, kamera, kanal, sn, site_id, aktif, keterangan
+  router, nama | outlet, ip, port, kamera, kanal, sn, site_id, aktif, keterangan,
+  alamat probe (IP:port publik), atau ip publik + port publik
 Kolom lain (termasuk password/username) diabaikan dan tidak pernah dibaca.
+
+Alamat probe adalah alamat yang dicek Prometheus (IP publik gateway dan port
+dari ISP). Jika sheet tidak punya kolomnya, --probe-gateway dan
+--probe-port-base mengisi bawaan gateway:(base + nomor router). Hasilnya wajib
+dicek dengan `cek_prometheus` karena port ditetapkan ISP, bukan rumus.
 
 Pencocokan baris dengan data yang sudah ada memakai ID site, lalu alamat
 NVR (ip:port). Nama outlet tidak dipakai untuk mencocokkan karena ada nama
@@ -34,6 +40,9 @@ ALIASES = {
     "site_id": ["site_id", "id site", "site id"],
     "active": ["aktif", "active", "status"],
     "notes": ["keterangan", "ket", "catatan", "notes"],
+    "probe": ["alamat probe", "probe", "target probe", "probe target"],
+    "pub_ip": ["ip publik", "ip public", "public ip", "gateway"],
+    "pub_port": ["port publik", "port public", "public port", "port gateway"],
 }
 INACTIVE_WORDS = ("0", "tidak", "no", "false", "nonaktif", "hilang")
 
@@ -50,6 +59,26 @@ class Command(BaseCommand):
         parser.add_argument("csv_path")
         parser.add_argument("--commit", action="store_true", help="Simpan ke database.")
         parser.add_argument("--delimiter", default=",")
+        parser.add_argument("--probe-gateway", help="IP publik gateway untuk alamat probe bawaan.")
+        parser.add_argument("--probe-port-base", type=int,
+                            help="Port bawaan = base + nomor router (router 1 = 3881 berarti base 3880).")
+
+    @staticmethod
+    def validate(site):
+        try:
+            site.full_clean()
+        except ValidationError as exc:
+            return exc
+        return None
+
+    def probe_for(self, get, cols, router, opts):
+        if "probe" in cols and get("probe"):
+            return get("probe"), "sheet"
+        if "pub_ip" in cols and "pub_port" in cols and get("pub_ip") and get("pub_port"):
+            return f"{get('pub_ip')}:{get('pub_port')}", "sheet"
+        if opts.get("probe_gateway") and opts.get("probe_port_base") is not None:
+            return f"{opts['probe_gateway']}:{opts['probe_port_base'] + router}", "bawaan"
+        return None, None
 
     def handle(self, csv_path, commit=False, delimiter=",", **opts):
         try:
@@ -70,7 +99,7 @@ class Command(BaseCommand):
                 raise CommandError(f"Kolom wajib tidak ditemukan: {', '.join(missing)}")
             rows = list(reader)
 
-        stats = {"baru": 0, "diperbarui": 0, "dilewati": 0}
+        stats = {"baru": 0, "diperbarui": 0, "dilewati": 0, "probe_bawaan": 0}
         with transaction.atomic():
             for lineno, raw in enumerate(rows, start=2):
                 get = lambda k: (raw.get(cols[k]) or "").strip() if k in cols else ""
@@ -94,13 +123,23 @@ class Command(BaseCommand):
                 if is_new:
                     site.nvr_sn = normalize_sn(get("sn"))
                 site.notes = get("notes")[:200] or site.notes
+                probe, probe_src = self.probe_for(get, cols, router, opts)
+                if probe:
+                    site.probe_target = probe
+                    if probe_src == "bawaan":
+                        stats["probe_bawaan"] += 1
                 if "active" in cols and active_raw:
                     site.is_active = not any(w in active_raw for w in INACTIVE_WORDS)
                     if not site.is_active and not site.inactive_reason:
                         site.inactive_reason = (get("notes") or get("active"))[:120]
-                try:
-                    site.full_clean()
-                except ValidationError as exc:
+                problem = self.validate(site)
+                if problem and "probe_target" in problem.message_dict:
+                    self.stdout.write(f"baris {lineno} R{router}: alamat probe dikosongkan, "
+                                      f"{problem.message_dict['probe_target'][0]}")
+                    site.probe_target = ""
+                    problem = self.validate(site)
+                if problem:
+                    exc = problem
                     if "nvr_sn" in exc.message_dict and len(exc.message_dict) == 1:
                         self.stdout.write(f"baris {lineno} R{router}: SN dikosongkan, {exc.message_dict['nvr_sn'][0]}")
                         site.nvr_sn = ""
@@ -116,6 +155,9 @@ class Command(BaseCommand):
                 stats["baru" if is_new else "diperbarui"] += 1
 
             summary = f"Impor CSV: {stats['baru']} baru, {stats['diperbarui']} diperbarui, {stats['dilewati']} dilewati"
+            if stats["probe_bawaan"]:
+                summary += (f", {stats['probe_bawaan']} alamat probe dari rumus bawaan"
+                            " (cek dengan cek_prometheus)")
             if commit:
                 record_audit(None, "import", None, summary, stats)
             else:

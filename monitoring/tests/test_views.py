@@ -186,3 +186,32 @@ class PrometheusViewTests(TestCase):
         self.assertIn("Prometheus memiliki 2 target web NVR (1 alert, 1 observe)", html)
         self.assertIn("http://10.1.1.1", html)
         self.assertIn("1 site aktif di inventaris tidak punya target", html)
+
+
+class ImportProbeTests(TestCase):
+    def write_csv(self, text):
+        import tempfile
+        f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8")
+        f.write(text)
+        f.close()
+        self.addCleanup(Path(f.name).unlink)
+        return f.name
+
+    def test_probe_column_from_sheet(self):
+        path = self.write_csv("Router,Nama Outlet,IP NVR,IP Publik,Port Publik\n"
+                              "1,A,192.168.31.100,203.0.113.10,3881\n"
+                              "2,B,192.168.32.100,203.0.113.10,3881\n")
+        out = StringIO()
+        call_command("import_sites", path, "--commit", stdout=out)
+        self.assertEqual(Site.objects.get(router_number=1).probe_target, "203.0.113.10:3881")
+        self.assertEqual(Site.objects.get(router_number=2).probe_target, "")  # duplikat dikosongkan
+        self.assertIn("alamat probe dikosongkan", out.getvalue())
+
+    def test_probe_default_from_router_number(self):
+        path = self.write_csv("Router,Nama Outlet,IP NVR\n1,A,192.168.31.100\n12,B,192.168.42.100\n")
+        out = StringIO()
+        call_command("import_sites", path, "--commit", "--probe-gateway", "203.0.113.10",
+                     "--probe-port-base", "3880", stdout=out)
+        self.assertEqual(Site.objects.get(router_number=1).probe_target, "203.0.113.10:3881")
+        self.assertEqual(Site.objects.get(router_number=12).probe_target, "203.0.113.10:3892")
+        self.assertIn("2 alamat probe dari rumus bawaan", out.getvalue())

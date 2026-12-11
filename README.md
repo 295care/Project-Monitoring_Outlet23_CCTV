@@ -101,7 +101,7 @@ python manage.py import_sites data/outlet23.csv --commit   # simpan
 ```
 
 Kolom yang dikenali: `Router`, `Nama Outlet`, `IP NVR`, `Port`, `Kamera`, `Kanal`,
-`SN NVR`, `Site ID`, `Aktif`, `Keterangan`. Kolom lain, termasuk password, diabaikan.
+`SN NVR`, `Site ID`, `Aktif`, `Keterangan`, `Alamat Probe` (atau `IP Publik` + `Port Publik`). Kolom lain, termasuk password, diabaikan.
 Baris yang alamatnya di luar jaringan yang disetujui dilewati, dan SN yang sudah
 dipakai site lain dikosongkan. Semuanya dilaporkan di output.
 
@@ -143,8 +143,27 @@ Proxy sistem diabaikan karena Prometheus diakses lewat jaringan internal/VPN.
 - Label target: `instance`, `job`, `monitor_mode` (pembeda alert/observe), `site`, `gateway`.
 - Aturan alert (grup `site23`): `CCTVWebTidakMerespons` dan `CCTVProbeTidakTerbaca`.
   Kolom "Sejak" memakai `CCTVWebTidakMerespons`, karena itu yang berarti web NVR tidak merespons.
-- Label `site` belum dipakai untuk mencocokkan karena isinya belum dicek (jika berisi nama
-  outlet, tidak boleh dipakai sebagai kunci).
+- Jumlah per `monitor_mode`: 139 `alert`, 16 `observe`.
+- `instance` berupa **IP publik gateway + port dari ISP** (mis. `http://203.0.113.10:3881/`),
+  bukan IP lokal NVR. Label `site` berisi nama outlet (bisa sama di beberapa router), jadi tidak
+  dipakai sebagai kunci.
+
+### Alamat probe
+
+Karena itu setiap site punya kolom **Alamat probe** (`IP:port` yang dicek Prometheus).
+Pencocokan status memakai kolom ini lebih dulu. Isi saat impor:
+
+```bat
+rem jika sheet punya kolom "Alamat Probe" atau "IP Publik" + "Port Publik"
+python manage.py import_sites data\outlet23.csv
+
+rem jika belum ada kolomnya: bawaan gateway:(3880 + nomor router), router 1 = 3881
+python manage.py import_sites data\outlet23.csv --probe-gateway IP_PUBLIK --probe-port-base 3880
+```
+
+Port ditetapkan ISP, jadi rumus bawaan wajib dicek: jalankan `cek_prometheus` dan pastikan
+"target belum ada di inventaris" dan "site tanpa target" bernilai 0. Alamat probe juga bisa
+diubah per site di formulir Edit.
 
 ### Langkah uji pertama (Windows CMD)
 
@@ -188,8 +207,8 @@ python manage.py runserver
 - **Jumlah target**: dihitung dari seri `probe_success` yang ada di Prometheus, dirinci
   per `PROMETHEUS_GROUP_LABEL` bila diatur. Kelola Site menampilkan target yang belum ada
   di inventaris dan site yang tidak punya target.
-- **Pencocokan target ke site**: label `PROMETHEUS_SITE_ID_LABEL`, lalu `instance`
-  (host dan port), host saja bila unik, lalu `PROMETHEUS_ROUTER_LABEL` bila unik.
+- **Pencocokan target ke site**: label `PROMETHEUS_SITE_ID_LABEL`, lalu Alamat probe,
+  lalu `instance` sebagai alamat web NVR (host dan port), host saja bila unik, lalu `PROMETHEUS_ROUTER_LABEL` bila unik.
   Nama outlet tidak dipakai.
 - Jika `/api/v1/alerts` atau range query gagal, status tetap tampil; hanya kolom Sejak
   dan panel Baru Pulih yang kosong.

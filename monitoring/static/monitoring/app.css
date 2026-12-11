@@ -225,10 +225,16 @@ select option { background: #0b1016; color: var(--text); }
 .box:target, form:target { outline: 2px solid var(--link); outline-offset: 2px; }
 .btn.small.icon { padding: 5px 8px; line-height: 0; }
 
-/* Nama outlet ganda: badge kuning + garis kiri tipis, warna status tetap terbaca */
-.dup-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 600;
-  letter-spacing: .02em; color: #f5c451; background: rgba(245,196,81,.12); border: 1px solid rgba(245,196,81,.45); vertical-align: 1px; cursor: help; }
-tr.dup-row > :first-child { box-shadow: inset 3px 0 0 #f5c451; }
-tr.dup-row { background: rgba(245,196,81,.04); }
-.dup-filter { border-color: rgba(245,196,81,.45); color: #f5c451; }
-.dup-filter.on { background: rgba(245,196,81,.14); }
+/* Cek kualitas data: badge per masalah + garis kiri sesuai tingkat tertinggi */
+.q-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: 1px; }
+.q-badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; cursor: help; white-space: nowrap; }
+.q-badge.yellow { color: #f5c451; background: rgba(245,196,81,.12); border: 1px solid rgba(245,196,81,.45); }
+.q-badge.red { color: #ff8a8a; background: rgba(255,107,107,.12); border: 1px solid rgba(255,107,107,.5); }
+tr.q-yellow > :first-child { box-shadow: inset 3px 0 0 #f5c451; }
+tr.q-red > :first-child { box-shadow: inset 3px 0 0 #ff6b6b; }
+tr.q-yellow { background: rgba(245,196,81,.035); }
+tr.q-red { background: rgba(255,107,107,.05); }
+.check-filter { border-color: rgba(245,196,81,.45); color: #f5c451; }
+.check-filter.on { background: rgba(245,196,81,.14); }
+.q-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; vertical-align: 0; }
+.q-dot.red { background: #ff6b6b; } .q-dot.yellow { background: #f5c451; }

@@ -240,10 +240,21 @@ class UserManagementTests(Base):
 
     def test_username_rules(self):
         self.client.force_login(self.admin)
-        r, pw = self.add_user(username="Op Baru!")
+        r, pw = self.add_user(username="Fathiakmal")
+        self.assertIsNotNone(pw)
+        self.assertTrue(User.objects.filter(username="Fathiakmal").exists())
+        r, pw = self.add_user(username="  fathiAKMAL ")
         self.assertIsNone(pw)
-        r, pw = self.add_user(username="adm")
         self.assertContains(r, "sudah dipakai")
+        r, pw = self.add_user(username="ADM")
+        self.assertContains(r, "sudah dipakai")
+        r, pw = self.add_user(username="   ")
+        self.assertIsNone(pw)
+
+    def test_login_ignores_case(self):
+        make_user("Fathiakmal", VIEWER)
+        r = self.client.post(reverse("login"), {"username": "fathiakmal", "password": "x-pass-12345"})
+        self.assertEqual(r.status_code, 302)
 
     def test_lockout_and_unlock(self):
         url = reverse("login")

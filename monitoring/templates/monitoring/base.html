@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load static assets %}<!doctype html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
@@ -7,7 +7,7 @@
 <title>{% block title %}Monitoring CCTV 23{% endblock %} · CMS Outlet 23</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'monitoring/app.css' %}">
+<link rel="stylesheet" href="{% asset 'monitoring/app.css' %}">
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
 {% block header %}

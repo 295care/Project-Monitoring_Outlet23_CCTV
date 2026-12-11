@@ -1,5 +1,6 @@
 /* Dashboard CMS Outlet 23 · tema gelap, rapat, sudut kecil (sesuai mockup) */
 :root {
+  color-scheme: dark;
   --bg: #0b1016; --panel: #111821; --panel-2: #152030; --line: #1a2430; --line-2: #263343;
   --text: #e2e8f0; --text-2: #c3cdd9; --muted: #8d9bad; --faint: #5d6b7c;
   --green: #4fd18b; --red: #b4232c; --red-hi: #d92d3a; --red-text: #ff7b7b;
@@ -199,3 +200,11 @@ dialog.modal select, dialog.modal input, dialog.modal textarea { background: #0b
 
 .f input[type=date], input[type=date].f { color-scheme: dark; }
 select.f, input.f { min-height: 32px; padding: 5px 8px; font-size: 13px; }
+
+/* Kontrol form selalu gelap, juga di luar form.f (filter dashboard, tabel pengaturan). */
+select, input, textarea { color-scheme: dark; }
+/* :where() = spesifisitas 0, jadi tidak menimpa gaya khusus (kotak cari, modal). */
+:where(select, textarea, input[type=text], input[type=number], input[type=password], input[type=date], input:not([type])) {
+  background-color: var(--bg); color: var(--text); border: 1px solid var(--line-2); border-radius: 4px; font: inherit; }
+select:where(:not(.f)) { padding: 5px 8px; }
+select option { background: #0b1016; color: var(--text); }

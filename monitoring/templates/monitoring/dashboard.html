@@ -1,5 +1,5 @@
 {% extends "monitoring/base.html" %}
-{% load static %}
+{% load static assets %}
 {% block title %}Dashboard{% endblock %}
 {% block hdrstatus %}
 <span class="pill-alarm m" id="hdr-alarm" hidden></span>
@@ -167,6 +167,6 @@
 {% endblock %}
 {% block scripts %}
 <script>window.STATUS_URL = "{% url 'status_api' %}"; window.NOTE_URL = "{% url 'offline_note_api' 0 %}"; window.NOTE_DEL_URL = "{% url 'offline_note_remove' 0 %}";</script>
-<script src="{% static 'monitoring/common.js' %}"></script>
-<script src="{% static 'monitoring/dashboard.js' %}"></script>
+<script src="{% asset 'monitoring/common.js' %}"></script>
+<script src="{% asset 'monitoring/dashboard.js' %}"></script>
 {% endblock %}

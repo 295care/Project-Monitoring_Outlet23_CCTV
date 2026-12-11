@@ -1,5 +1,5 @@
 {% extends "monitoring/base.html" %}
-{% load static %}
+{% load static assets %}
 {% block title %}Mode layar TV{% endblock %}
 {% block bodyclass %}wall{% endblock %}
 {% block header %}
@@ -32,6 +32,6 @@
 {% endblock %}
 {% block scripts %}
 <script>window.STATUS_URL = "{% url 'status_api' %}";</script>
-<script src="{% static 'monitoring/common.js' %}"></script>
-<script src="{% static 'monitoring/wall.js' %}"></script>
+<script src="{% asset 'monitoring/common.js' %}"></script>
+<script src="{% asset 'monitoring/wall.js' %}"></script>
 {% endblock %}

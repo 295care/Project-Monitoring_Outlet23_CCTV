@@ -46,6 +46,7 @@
   function rfMatch(s) {
     if (state.rf === "all") return true;
     if (state.rf === "none") return s.status === "offline" && !s.note;
+    if (state.rf === "dup") return !!s.dup_name;
     if (state.rf === "expired") return !!(s.note && s.note.expired);
     return !!(s.note && s.note.reason_code === state.rf);
   }
@@ -107,12 +108,12 @@
 
   function row(s, th) {
     var name = el("th", { scope: "row" }, [
-      el("div", { text: s.name }),
-      el("div", { cls: "m tiny muted", style: "font-weight:400", text: s.site_id + " · " + s.target + (s.dup_name ? " · nama ganda" : "") })
+      el("div", null, [s.name, s.dup_name ? el("span", { cls: "dup-badge", title: "Juga dipakai Router " + (s.dup_with || []).join(", "), text: "Nama ganda" }) : null]),
+      el("div", { cls: "m tiny muted", style: "font-weight:400", text: s.site_id + " · " + s.target })
     ]);
     var sn = el("td", null, [el("span", { cls: "m small" + (s.sn ? "" : " warn"), text: s.sn || "belum diisi" })]);
     var dur = el("td", null, [el("span", { cls: "m " + (s.status === "known" ? "muted" : N.durClass(s.duration_min, th)), text: N.durText(s.duration_min) })]);
-    return el("tr", null, [
+    return el("tr", s.dup_name ? { cls: "dup-row" } : null, [
       name,
       el("td", { cls: "m", style: "font-size:14px;font-weight:500", text: String(s.router) }),
       statusCell(s), noteCell(s), camCell(s), sn,
@@ -159,7 +160,7 @@
 
     var q = state.q.trim().toLowerCase();
     var scope = data.sites.filter(function (s) { return matches(s, q); });
-    var match = scope.filter(function (s) { return (state.filter === "all" || s.status === state.filter) && rfMatch(s); }).sort(sortSites);
+    var match = scope.filter(function (s) { return (state.filter === "all" || state.rf === "dup" || s.status === state.filter) && rfMatch(s); }).sort(sortSites);
 
     $("tbl-name").textContent = TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
@@ -219,7 +220,7 @@
     if (key === reasonKey) return;
     reasonKey = key;
     var sel = $("rf");
-    Array.prototype.slice.call(sel.options, 3).forEach(function (o) { o.remove(); });
+    Array.prototype.slice.call(sel.options, 4).forEach(function (o) { o.remove(); });
     data.reasons.forEach(function (r) { sel.appendChild(el("option", { value: r.code, text: r.label })); });
     sel.value = state.rf;
     if (sel.value !== state.rf) { state.rf = "all"; sel.value = "all"; }

@@ -17,6 +17,9 @@
         <a role="tab" href="{% url 'site_list' %}?tab=arsip" aria-selected="{% if tab == 'arsip' %}true{% else %}false{% endif %}" class="{% if tab == 'arsip' %}on{% endif %}">Arsip · <span class="m">{{ archived_total }}</span></a>
       </div>
       <h2 id="inv" class="sr-only">Inventaris site</h2>
+      {% if tab == 'aktif' and dup_total %}
+      <a class="btn small dup-filter{% if dup_only %} on{% endif %}" href="{% url 'site_list' %}{% if not dup_only %}?dup=1{% endif %}" aria-pressed="{% if dup_only %}true{% else %}false{% endif %}">{% if dup_only %}✕ {% endif %}Nama ganda · <span class="m">{{ dup_total }}</span></a>
+      {% endif %}
       <form method="get" class="search" role="search" style="max-width:360px">
         {% if tab == "arsip" %}<input type="hidden" name="tab" value="arsip">{% endif %}
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
@@ -69,9 +72,10 @@
         </tr></thead>
         <tbody>
         {% for s in sites %}
-          <tr>
+          <tr{% if s.dup_with %} class="dup-row"{% endif %}>
             <td class="m small">{{ s.site_id }}</td>
             <th scope="row">{{ s.name|default:"(tanpa nama)" }}
+              {% if s.dup_with %} <span class="dup-badge" title="Juga dipakai Router {{ s.dup_with|join:', ' }}">Nama ganda</span>{% endif %}
               {% if not s.is_active %}<div><span class="st-ina">NONAKTIF</span> <span class="tiny muted">{{ s.inactive_reason }}</span></div>
               {% elif s.notes %}<div class="tiny muted">{{ s.notes }}</div>{% endif %}
             </th>

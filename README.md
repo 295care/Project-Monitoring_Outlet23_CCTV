@@ -137,6 +137,15 @@ Proxy sistem diabaikan karena Prometheus diakses lewat jaringan internal/VPN.
 **Jangan buka Prometheus ke internet publik.** Akses sebaiknya lewat VPN
 (WireGuard/Tailscale) atau terowongan SSH, dengan basic auth bila memungkinkan.
 
+### Yang sudah diketahui dari Prometheus di VPS (11 Des 2026)
+
+- Job web NVR: `cctv-nvr`, 155 target.
+- Label target: `instance`, `job`, `monitor_mode` (pembeda alert/observe), `site`, `gateway`.
+- Aturan alert (grup `site23`): `CCTVWebTidakMerespons` dan `CCTVProbeTidakTerbaca`.
+  Kolom "Sejak" memakai `CCTVWebTidakMerespons`, karena itu yang berarti web NVR tidak merespons.
+- Label `site` belum dipakai untuk mencocokkan karena isinya belum dicek (jika berisi nama
+  outlet, tidak boleh dipakai sebagai kunci).
+
 ### Langkah uji pertama (Windows CMD)
 
 ```bat

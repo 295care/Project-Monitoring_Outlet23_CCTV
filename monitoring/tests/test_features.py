@@ -300,3 +300,10 @@ class UserManagementTests(Base):
     def test_non_admin_blocked(self):
         self.client.force_login(self.op)
         self.assertEqual(self.client.post(reverse("settings_users"), {"action": "toggle", "pk": self.viewer.pk}).status_code, 403)
+
+
+class AssetVersionTests(TestCase):
+    def test_static_urls_carry_version(self):
+        from monitoring.templatetags.assets import asset
+        url = asset("monitoring/app.css")
+        self.assertRegex(url, r"app\.css\?v=[0-9a-f]{10}$")

@@ -208,3 +208,5 @@ select, input, textarea { color-scheme: dark; }
   background-color: var(--bg); color: var(--text); border: 1px solid var(--line-2); border-radius: 4px; font: inherit; }
 select:where(:not(.f)) { padding: 5px 8px; }
 select option { background: #0b1016; color: var(--text); }
+.actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.actions .btn { white-space: nowrap; }

@@ -275,6 +275,7 @@ class TargetSummary:
     matched: int = 0
     unmatched: list[str] = field(default_factory=list)  # instance yang tidak ada di inventaris
     sites_without_target: int = 0
+    matched_pks: set = field(default_factory=set)
 
 
 @dataclass
@@ -381,6 +382,7 @@ class PrometheusSource:
             else:
                 matched_pks.add(site.pk)
         summary.matched = len(matched_pks)
+        summary.matched_pks = matched_pks
         summary.unmatched.sort()
         summary.sites_without_target = sum(1 for s in sites if s.is_active and s.pk not in matched_pks)
         return summary

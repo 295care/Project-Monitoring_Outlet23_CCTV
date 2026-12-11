@@ -100,6 +100,17 @@ DJANGO_DEBUG=1 python manage.py test
 Durasi gangguan diberi warna: putih di bawah 15 menit, kuning 15 sampai 60 menit,
 merah 60 menit ke atas (bisa diatur lewat env).
 
+## Cek kualitas data
+
+Setiap site dicek otomatis. Hasilnya tampil sebagai badge di samping nama outlet (arahkan kursor untuk detail) dan garis warna di kiri baris. Untuk menyaring, pakai filter **Perlu dicek data** di dashboard atau tombol **Perlu dicek** di Kelola Site.
+
+| Tingkat | Cek |
+|---|---|
+| Merah (bisa membuat status salah) | IP:port NVR kembar, alamat probe kembar, SN NVR kembar, nomor router kembar |
+| Kuning (perlu dirapikan) | Nama outlet ganda, nama/SN/probe kosong, kamera melebihi kanal, IP di luar jaringan yang disetujui, tidak ada target di Prometheus (hanya saat `STATUS_SOURCE=prometheus`), tinjau ulang catatan offline lewat |
+
+Form site dan `import_sites` menolak IP, alamat probe, SN, dan nomor router yang sudah dipakai, dengan pesan yang menyebut router yang bentrok. Site arsip tidak ikut dicek. Saat dipulihkan, site arsip dicek ulang dulu supaya tidak bentrok.
+
 ## Inventaris dan validasi
 
 SQLite menyimpan inventaris. Status dan jam pengecekan selalu dari Prometheus.

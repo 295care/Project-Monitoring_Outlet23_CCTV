@@ -6,6 +6,7 @@ from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -334,16 +335,78 @@ class AssetVersionTests(TestCase):
         self.assertRegex(url, r"app\.css\?v=[0-9a-f]{10}$")
 
 
-class DuplicateNameTests(Base):
+class DataQualityTests(Base):
     def test_duplicate_names_flagged_in_api_and_site_list(self):
         Site.objects.filter(pk=self.c.pk).update(name=" site 1 ")
         self.client.force_login(self.op)
         data = self.api()
         self.assertEqual(self.row(data, self.a)["dup_with"], [3])
-        self.assertEqual(self.row(data, self.c)["dup_with"], [1])
         self.assertEqual(self.row(data, self.b)["dup_with"], [])
+        codes = [i["code"] for i in self.row(data, self.a)["issues"]]
+        self.assertIn("name", codes)
+        self.assertEqual(self.row(data, self.a)["level"], "yellow")
         r = self.client.get(reverse("site_list"))
         self.assertContains(r, "Juga dipakai Router 3")
-        self.assertContains(r, "Nama ganda · ")
-        r = self.client.get(reverse("site_list") + "?dup=1")
+        self.assertContains(r, "Perlu dicek · ")
+
+    def test_conflicts_are_red_and_listed_first(self):
+        for site, n in ((self.a, 1), (self.b, 2), (self.c, 3)):
+            Site.objects.filter(pk=site.pk).update(nvr_sn=f"SN{n}", probe_target=f"203.0.113.10:388{n}",
+                                                   camera_count=2, channel_capacity=4)
+        # Bentrok yang lolos dari validasi (mis. data lama): SN sama.
+        Site.objects.filter(pk=self.c.pk).update(nvr_sn="SN1")
+        self.client.force_login(self.op)
+        data = self.api()
+        row_c = self.row(data, self.c)
+        self.assertEqual(row_c["level"], "red")
+        self.assertEqual(row_c["issues"][0]["code"], "sn")
+        self.assertIn("Juga dipakai Router 1", [i["detail"] for i in row_c["issues"]])
+        self.assertIsNone(self.row(data, self.b)["level"])
+        self.assertEqual(data["counts"]["check"], 2)
+        self.assertEqual(data["counts"]["check_red"], 2)
+        r = self.client.get(reverse("site_list") + "?cek=1")
         self.assertEqual([s.pk for s in r.context["sites"]], [self.a.pk, self.c.pk])
+
+    def test_over_capacity_and_expired_review(self):
+        Site.objects.filter(pk=self.b.pk).update(camera_count=6, channel_capacity=4)
+        self.client.force_login(self.op)
+        self.post_note(self.b, "teknisi", days=1)
+        OfflineNote.objects.filter(site=self.b).update(review_on=timezone.localdate() - timedelta(days=1))
+        codes = {i["code"] for i in self.row(self.api(), self.b)["issues"]}
+        self.assertTrue({"cams", "review"} <= codes)
+
+    def test_form_rejects_duplicates_with_router_name(self):
+        Site.objects.filter(pk=self.a.pk).update(nvr_sn="SN-A", probe_target="203.0.113.10:3881")
+        dup = Site(site_id="S23-009", name="Baru", router_number=9, nvr_host=self.a.nvr_host,
+                   probe_target="203.0.113.10:3881", nvr_sn="sn-a")
+        with self.assertRaises(ValidationError) as ctx:
+            dup.full_clean()
+        errs = ctx.exception.message_dict
+        self.assertIn("Router 1", errs["nvr_host"][0])
+        self.assertIn("Router 1", errs["probe_target"][0])
+        self.assertIn("Router 1", errs["nvr_sn"][0])
+        same_router = Site(site_id="S23-010", name="X", router_number=1, nvr_host="192.168.99.100")
+        with self.assertRaises(ValidationError) as ctx:
+            same_router.full_clean()
+        self.assertEqual(ctx.exception.message_dict["router_number"], ["Nomor router 1 sudah dipakai Site 1."])
+
+    def test_archived_site_does_not_block_and_restore_checks_conflicts(self):
+        Site.objects.filter(pk=self.a.pk).update(nvr_sn="SN-A", closed_on=timezone.localdate())
+        new = Site(site_id="S23-009", name="Baru", router_number=9, nvr_host=self.a.nvr_host, nvr_sn="SN-A")
+        new.full_clean()
+        new.save()
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("site_restore", args=[self.a.pk]), follow=True)
+        self.assertContains(r, "tidak bisa dipulihkan")
+        self.a.refresh_from_db()
+        self.assertTrue(self.a.is_archived)
+
+    def test_check_sites_flags_ip_probe_and_router_duplicates(self):
+        from monitoring import quality
+        x = Site(pk=101, site_id="S23-101", name="A", router_number=5, nvr_host="192.168.35.100",
+                 probe_target="203.0.113.10:3885", nvr_sn="S1")
+        y = Site(pk=102, site_id="S23-102", name="B", router_number=5, nvr_host="192.168.35.100",
+                 probe_target="203.0.113.10:3885", nvr_sn="S2")
+        issues = quality.check_sites([x, y])
+        self.assertEqual({i.code for i in issues[101] if i.level == quality.RED}, {"ip", "probe", "router"})
+        self.assertIn("S23-102", next(i.detail for i in issues[101] if i.code == "router"))

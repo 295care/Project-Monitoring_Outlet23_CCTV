@@ -5,6 +5,7 @@ from collections import Counter
 from django.conf import settings
 from django.utils import timezone
 
+from . import quality
 from . import status as st
 from .models import AuditLog, NvrRecord, OfflineNote, OfflineReason, Site
 
@@ -109,6 +110,7 @@ def dashboard_payload(now=None, user=None):
         .select_related("reason", "created_by")
     }
     auto_closed = close_recovered_notes(snap, open_notes, now)
+    issues = quality.check_sites(sites, snap, open_notes, today)
 
     rows = []
     counts = Counter()
@@ -127,6 +129,8 @@ def dashboard_payload(now=None, user=None):
             "name": site.name or "(tanpa nama)",
             "dup_name": site.pk in dup_routers,
             "dup_with": dup_routers.get(site.pk, []),
+            "issues": [i.as_dict() for i in issues.get(site.pk, [])],
+            "level": quality.top_level(issues.get(site.pk)),
             "router": site.router_number,
             "target": site.target,
             "status": status,
@@ -192,6 +196,7 @@ def dashboard_payload(now=None, user=None):
             "online": counts[st.ONLINE], "offline": counts[st.OFFLINE], "known": counts[st.KNOWN],
             "unknown": counts[st.UNKNOWN], "inactive": counts[st.INACTIVE],
             "total": active_total, "online_pct": pct,
+            "check": len(issues), "check_red": sum(1 for lst in issues.values() if quality.top_level(lst) == quality.RED),
         },
         "can_note": bool(user and is_operator(user)),
         "reasons": reason_options(),
@@ -285,34 +290,22 @@ def restore_site(site, user):
 
 
 def inventory_findings(sites):
-    """Hal yang perlu dicek admin, dihitung dari data (bukan teks tetap)."""
+    """Temuan yang tidak tampil sebagai badge per site (lihat quality.py untuk sisanya)."""
     findings = []
-    no_sn = [s for s in sites if not s.nvr_sn and s.is_active]
-    if no_sn:
-        sample = ", ".join(str(s.router_number) for s in no_sn[:8])
-        findings.append(f"{len(no_sn)} site aktif belum punya SN NVR (router {sample}{'…' if len(no_sn) > 8 else ''}).")
     no_cam = [s for s in sites if s.camera_count is None or s.channel_capacity is None]
     if no_cam:
         sample = ", ".join(str(s.router_number) for s in no_cam[:8])
-        findings.append(f"{len(no_cam)} site belum punya data kamera atau kapasitas kanal (router {sample}).")
-    no_probe = [s for s in sites if s.is_active and not s.probe_target]
-    if no_probe:
-        sample = ", ".join(str(s.router_number) for s in no_probe[:8])
-        findings.append(f"{len(no_probe)} site aktif belum punya alamat probe (router {sample}"
-                        f"{'…' if len(no_probe) > 8 else ''}). Statusnya tidak bisa dicocokkan dengan Prometheus.")
-    unnamed = [s for s in sites if not s.name.strip()]
-    if unnamed:
-        findings.append("Router tanpa nama outlet: " + ", ".join(str(s.router_number) for s in unnamed) + ".")
-    groups = {}
-    for s in sites:
-        if s.name.strip():
-            groups.setdefault(s.name.strip().lower(), []).append(s)
-    dups = [g for g in groups.values() if len(g) > 1]
-    if dups:
-        parts = [f"{g[0].name} ({', '.join(str(s.router_number) for s in g)})" for g in dups]
-        findings.append("Nama outlet sama di beberapa router: " + "; ".join(parts)
-                        + ". Pencocokan memakai ID site dan alamat NVR.")
+        findings.append(f"{len(no_cam)} site belum punya data kamera atau kapasitas kanal (router {sample}"
+                        f"{'…' if len(no_cam) > 8 else ''}).")
     return findings
+
+
+def site_checks(sites, snap=None):
+    """Cek kualitas data untuk halaman Kelola Site: (issues per pk, ringkasan)."""
+    today = timezone.localdate()
+    open_notes = {n.site_id: n for n in OfflineNote.objects.filter(closed_at__isnull=True, site__in=sites)}
+    issues = quality.check_sites(sites, snap, open_notes, today)
+    return issues, quality.summary(issues, sites)
 
 
 def record_audit(user, action, site, summary, changes=None):

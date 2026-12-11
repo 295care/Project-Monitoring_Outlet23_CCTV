@@ -46,7 +46,7 @@
   function rfMatch(s) {
     if (state.rf === "all") return true;
     if (state.rf === "none") return s.status === "offline" && !s.note;
-    if (state.rf === "dup") return !!s.dup_name;
+    if (state.rf === "check") return !!(s.issues && s.issues.length);
     if (state.rf === "expired") return !!(s.note && s.note.expired);
     return !!(s.note && s.note.reason_code === state.rf);
   }
@@ -106,14 +106,21 @@
     return svg;
   }
 
+  function issueBadges(s) {
+    if (!s.issues || !s.issues.length) return null;
+    return el("span", { cls: "q-badges" }, s.issues.map(function (i) {
+      return el("span", { cls: "q-badge " + i.level, title: i.detail, text: i.label });
+    }));
+  }
+
   function row(s, th) {
     var name = el("th", { scope: "row" }, [
-      el("div", null, [s.name, s.dup_name ? el("span", { cls: "dup-badge", title: "Juga dipakai Router " + (s.dup_with || []).join(", "), text: "Nama ganda" }) : null]),
+      el("div", null, [s.name, issueBadges(s)]),
       el("div", { cls: "m tiny muted", style: "font-weight:400", text: s.site_id + " · " + s.target })
     ]);
     var sn = el("td", null, [el("span", { cls: "m small" + (s.sn ? "" : " warn"), text: s.sn || "belum diisi" })]);
     var dur = el("td", null, [el("span", { cls: "m " + (s.status === "known" ? "muted" : N.durClass(s.duration_min, th)), text: N.durText(s.duration_min) })]);
-    return el("tr", s.dup_name ? { cls: "dup-row" } : null, [
+    return el("tr", s.level ? { cls: "q-" + s.level } : null, [
       name,
       el("td", { cls: "m", style: "font-size:14px;font-weight:500", text: String(s.router) }),
       statusCell(s), noteCell(s), camCell(s), sn,
@@ -154,15 +161,16 @@
 
     if (state.filter === null) state.filter = c.offline > 0 ? "offline" : "all";
     fillReasonFilter();
+    $("rf-check").textContent = "Perlu dicek data (" + (c.check || 0) + ")";
     ["offline", "known", "online", "unknown"].forEach(function (f) {
       $("card-" + f).setAttribute("aria-pressed", String(state.filter === f));
     });
 
     var q = state.q.trim().toLowerCase();
     var scope = data.sites.filter(function (s) { return matches(s, q); });
-    var match = scope.filter(function (s) { return (state.filter === "all" || state.rf === "dup" || s.status === state.filter) && rfMatch(s); }).sort(sortSites);
+    var match = scope.filter(function (s) { return (state.filter === "all" || state.rf === "check" || s.status === state.filter) && rfMatch(s); }).sort(sortSites);
 
-    $("tbl-name").textContent = TITLES[state.filter];
+    $("tbl-name").textContent = state.rf === "check" ? "Perlu dicek data" : TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
     $("show-all-status").hidden = state.filter === "all";
 

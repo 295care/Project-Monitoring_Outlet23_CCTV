@@ -73,9 +73,9 @@ class NvrSwapForm(forms.Form):
         sn = normalize_sn(self.cleaned_data["sn"])
         if sn == self.site.nvr_sn:
             raise ValidationError("SN ini sudah terpasang di site ini.")
-        other = Site.objects.filter(nvr_sn=sn).exclude(pk=self.site.pk).first()
+        other = Site.objects.filter(nvr_sn=sn, closed_on__isnull=True).exclude(pk=self.site.pk).first()
         if other:
-            raise ValidationError(f"SN {sn} sudah terpasang di {other}.")
+            raise ValidationError(f"SN {sn} sudah terpasang di Router {other.router_number} ({other.name}).")
         return sn
 
     def clean(self):

@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
+from . import quality
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
 from .forms import CloseSiteForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
@@ -17,8 +18,8 @@ from .models import REVIEW_DAY_CHOICES, AuditLog, NvrRecord, OfflineReason, Site
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
-from .services import (close_site, dashboard_payload, duplicate_routers, inventory_findings, monitored_sites, note_history,
-                       record_audit, remove_offline_note, restore_site, save_offline_note, swap_nvr,
+from .services import (close_site, dashboard_payload, inventory_findings, monitored_sites, note_history,
+                       record_audit, remove_offline_note, restore_site, save_offline_note, site_checks, swap_nvr,
                        target_findings)
 
 User = get_user_model()
@@ -85,22 +86,26 @@ def site_list(request):
             filt |= Q(router_number=int(q))
         sites = sites.filter(filt)
     active = monitored_sites()
-    dup_map = duplicate_routers(active)
-    dup_only = tab == "aktif" and request.GET.get("dup") == "1"
+    check_only = tab == "aktif" and request.GET.get("cek") == "1"
+    issues, check_summary, findings = {}, [], []
     if tab == "aktif":
+        snap = st.get_snapshot(active)
+        issues, check_summary = site_checks(active, snap)
+        findings = inventory_findings(active) + target_findings(snap)
         sites = list(sites)
         for s in sites:
-            s.dup_with = dup_map.get(s.pk, [])
-        if dup_only:
-            sites = sorted((s for s in sites if s.dup_with), key=lambda s: (s.name.strip().lower(), s.router_number))
-    findings = inventory_findings(active) + target_findings(st.get_snapshot(active)) if tab == "aktif" else []
+            s.issues = issues.get(s.pk, [])
+            s.check_level = quality.top_level(s.issues)
+        if check_only:
+            sites = sorted((s for s in sites if s.issues),
+                           key=lambda s: (-quality.RANK[s.check_level], s.router_number))
     archived = list(sites.select_related("closed_by")) if tab == "arsip" else []
     for s in archived:
         s.can_delete = not s.has_history()
     return render(request, "monitoring/site_list.html", {
         "nav": "sites", "tab": tab,
         "sites": sites if tab == "aktif" else archived,
-        "q": q, "dup_only": dup_only, "dup_total": len(dup_map),
+        "q": q, "check_only": check_only, "check_total": len(issues), "check_summary": check_summary,
         "total": len(active),
         "archived_total": Site.objects.filter(closed_on__isnull=False).count(),
         "findings": findings,
@@ -208,6 +213,11 @@ def site_close(request, pk):
 @admin_required
 def site_restore(request, pk):
     site = get_object_or_404(Site, pk=pk, closed_on__isnull=False)
+    problems = site.conflicts()
+    if problems:
+        messages.error(request, f"{site} tidak bisa dipulihkan: " + "; ".join(problems)
+                       + ". Perbaiki data site tersebut lebih dulu.")
+        return redirect("site_detail", pk=site.pk)
     with transaction.atomic():
         restore_site(site, request.user)
     messages.success(request, f"{site} dipulihkan dan kembali dipantau. Statusnya Belum terverifikasi sampai probe berikutnya.")

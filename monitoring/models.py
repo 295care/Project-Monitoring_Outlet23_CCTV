@@ -89,12 +89,14 @@ class Site(models.Model):
     class Meta:
         ordering = ["router_number"]
         constraints = [
+            # Site arsip (tutup permanen) tidak ikut: alamatnya boleh dipakai site baru.
             models.UniqueConstraint(
-                fields=["nvr_host", "nvr_port"], name="unique_nvr_target"
+                fields=["nvr_host", "nvr_port"], condition=models.Q(closed_on__isnull=True),
+                name="unique_nvr_target_active",
             ),
             models.UniqueConstraint(
-                fields=["probe_target"], condition=~models.Q(probe_target=""),
-                name="unique_probe_target",
+                fields=["probe_target"], condition=~models.Q(probe_target="") & models.Q(closed_on__isnull=True),
+                name="unique_probe_target_active",
             ),
         ]
 
@@ -142,6 +144,31 @@ class Site(models.Model):
 
     # --- validasi ------------------------------------------------------------
 
+    def _conflict(self, include_archived=False, **lookup):
+        """Site lain dengan nilai yang sama. Site arsip diabaikan kecuali include_archived."""
+        qs = Site.objects.filter(**lookup)
+        if not include_archived:
+            qs = qs.filter(closed_on__isnull=True)
+        if self.pk:
+            qs = qs.exclude(pk=self.pk)
+        return qs.first()
+
+    def conflicts(self):
+        """Bentrok jika site ini diaktifkan lagi (dipakai saat Pulihkan dari arsip)."""
+        out = []
+        other = self._conflict(nvr_host=self.nvr_host, nvr_port=self.nvr_port)
+        if other:
+            out.append(f"IP {self.target} sudah dipakai Router {other.router_number} ({other.name})")
+        if self.probe_target:
+            other = self._conflict(probe_target=self.probe_target)
+            if other:
+                out.append(f"alamat probe {self.probe_target} sudah dipakai Router {other.router_number} ({other.name})")
+        if self.nvr_sn:
+            other = self._conflict(nvr_sn=self.nvr_sn)
+            if other:
+                out.append(f"SN {self.nvr_sn} sudah terpasang di Router {other.router_number} ({other.name})")
+        return out
+
     def clean(self):
         errors = {}
         self.name = (self.name or "").strip()
@@ -158,35 +185,33 @@ class Site(models.Model):
                 if problem:
                     errors["nvr_host"] = problem
 
-        if self.nvr_host and self.nvr_port and "nvr_host" not in errors:
-            dup = Site.objects.filter(nvr_host=self.nvr_host, nvr_port=self.nvr_port)
-            if self.pk:
-                dup = dup.exclude(pk=self.pk)
-            other = dup.first()
+        if self.router_number:
+            other = self._conflict(router_number=self.router_number, include_archived=True)
             if other:
-                errors["nvr_host"] = (
-                    f"Alamat {self.target} sudah dipakai {other}."
+                errors["router_number"] = (
+                    f"Nomor router {self.router_number} sudah dipakai {other.name or other.site_id}"
+                    + (" (arsip)." if other.is_archived else ".")
                 )
+
+        if self.nvr_host and self.nvr_port and "nvr_host" not in errors:
+            other = self._conflict(nvr_host=self.nvr_host, nvr_port=self.nvr_port)
+            if other:
+                errors["nvr_host"] = f"IP {self.target} sudah dipakai Router {other.router_number} ({other.name})."
 
         try:
             self.probe_target = normalize_probe_target(self.probe_target)
         except ValueError:
             errors["probe_target"] = "Format alamat probe harus IP:port, mis. 203.0.113.10:3881."
         if self.probe_target and "probe_target" not in errors:
-            other = Site.objects.filter(probe_target=self.probe_target)
-            if self.pk:
-                other = other.exclude(pk=self.pk)
-            other = other.first()
+            other = self._conflict(probe_target=self.probe_target)
             if other:
-                errors["probe_target"] = f"Alamat probe {self.probe_target} sudah dipakai {other}."
+                errors["probe_target"] = (f"Alamat probe {self.probe_target} sudah dipakai "
+                                          f"Router {other.router_number} ({other.name}).")
 
         if self.nvr_sn:
-            other = Site.objects.filter(nvr_sn=self.nvr_sn)
-            if self.pk:
-                other = other.exclude(pk=self.pk)
-            other = other.first()
+            other = self._conflict(nvr_sn=self.nvr_sn)
             if other:
-                errors["nvr_sn"] = f"SN {self.nvr_sn} sudah terpasang di {other}."
+                errors["nvr_sn"] = f"SN {self.nvr_sn} sudah terpasang di Router {other.router_number} ({other.name})."
 
         if (
             self.camera_count is not None

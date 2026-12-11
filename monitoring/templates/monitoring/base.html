@@ -39,6 +39,7 @@
   {% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}" role="status">{{ m }}</li>{% endfor %}</ul>{% endif %}
   {% block content %}{% endblock %}
 </main>
+<script src="{% asset 'monitoring/menu.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -164,6 +164,20 @@ class ArchiveTests(Base):
         data = {"reason": "tutup", "closed_on": timezone.localdate().isoformat(), "note": "", "confirm": "on", **extra}
         return self.client.post(reverse("site_close", args=[site.pk]), data)
 
+    def test_gear_menu_close_item_admin_only(self):
+        self.client.force_login(self.op)
+        r = self.client.get(reverse("site_list"))
+        self.assertContains(r, 'aria-label="Pengaturan site')
+        self.assertContains(r, "#ganti-nvr")
+        self.assertNotContains(r, "#tutup")
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("site_list"))
+        self.assertContains(r, "#tutup")
+        r = self.client.get(reverse("site_detail", args=[self.c.pk]))
+        self.assertContains(r, 'id="riwayat"')
+        self.assertContains(r, 'id="ganti-nvr"')
+        self.assertContains(r, 'id="tutup"')
+
     def test_close_and_restore(self):
         self.client.force_login(self.admin)
         self.client.force_login(self.op)

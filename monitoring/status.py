@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,6 +63,7 @@ class Snapshot:
     error: str = ""
     statuses: dict[int, SiteStatus] = field(default_factory=dict)
     recoveries: list[Recovery] = field(default_factory=list)
+    targets: "TargetSummary | None" = None
 
 
 def stale_after():
@@ -110,6 +112,7 @@ class SampleSource:
                 st = SiteStatus(ONLINE, "Probe OK · HTTP 200", probed_at=checked)
             snap.statuses[site.pk] = st
 
+        snap.targets = TargetSummary(total=len(sites), matched=len(sites))
         midnight = local_midnight(now)
         elapsed = (now - midnight).total_seconds() / 60
         picks = [s for s in sites if snap.statuses[s.pk].status == ONLINE and s.router_number % 11 == 2][:4]
@@ -145,65 +148,138 @@ def parse_instance(instance):
     return host, port
 
 
-class SiteMatcher:
-    """Cocokkan seri Prometheus ke site lewat label ID site, lalu host:port."""
+_RFC3339 = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 
-    def __init__(self, sites, site_id_label):
+
+def parse_rfc3339(value):
+    """'2026-12-10T06:20:00.123456789Z' (format Prometheus) -> datetime UTC."""
+    m = _RFC3339.match((value or "").strip())
+    if not m:
+        return None
+    base, frac, tz = m.groups()
+    frac = (frac or ".0")[:7].ljust(7, "0")
+    tz = "+00:00" if tz == "Z" else tz
+    try:
+        return datetime.fromisoformat(f"{base}{frac}{tz}").astimezone(dt_timezone.utc)
+    except ValueError:
+        return None
+
+
+class SiteMatcher:
+    """
+    Cocokkan seri Prometheus ke site. Urutan: label ID site, alamat probe
+    (IP publik:port gateway), alamat web NVR host:port, host NVR saja (jika unik),
+    lalu label nomor router (jika diatur dan unik). Nama outlet tidak dipakai.
+    """
+
+    def __init__(self, sites, site_id_label, router_label=""):
         self.label = site_id_label
+        self.router_label = router_label
         self.by_site_id = {s.site_id: s for s in sites}
         self.by_target = {(s.nvr_host, s.nvr_port): s for s in sites}
-        by_host = {}
+        self.by_probe = {}
+        for s in sites:
+            if getattr(s, "probe_target", ""):
+                host, _, port = s.probe_target.rpartition(":")
+                self.by_probe[(host, int(port))] = s
+        by_host, by_router = {}, {}
         for s in sites:
             by_host.setdefault(s.nvr_host, []).append(s)
+            by_router.setdefault(str(s.router_number), []).append(s)
         self.by_host = {h: v[0] for h, v in by_host.items() if len(v) == 1}
+        self.by_router = {r: v[0] for r, v in by_router.items() if len(v) == 1}
 
     def match(self, labels):
-        sid = labels.get(self.label)
+        sid = labels.get(self.label) if self.label else None
         if sid and sid in self.by_site_id:
             return self.by_site_id[sid]
         host, port = parse_instance(labels.get("instance", ""))
-        if host is None:
-            return None
-        if port is not None and (host, port) in self.by_target:
-            return self.by_target[(host, port)]
-        return self.by_host.get(host)
+        if host is not None and port is not None and (host, port) in self.by_probe:
+            return self.by_probe[(host, port)]
+        if host is not None:
+            if port is not None and (host, port) in self.by_target:
+                return self.by_target[(host, port)]
+            if host in self.by_host:
+                return self.by_host[host]
+        if self.router_label:
+            router = (labels.get(self.router_label) or "").strip().lstrip("0") or None
+            if router and router in self.by_router:
+                return self.by_router[router]
+        return None
 
 
 class PrometheusClient:
+    """Klien HTTP API Prometheus. Hanya memakai endpoint GET (baca-saja)."""
+
     def __init__(self, cfg):
         self.url = cfg["URL"]
         self.timeout = cfg["TIMEOUT"]
         self.auth = None
+        # Prometheus ada di jaringan internal/VPN: abaikan proxy sistem (HTTP_PROXY dsb.).
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         if cfg["USERNAME"]:
             token = f"{cfg['USERNAME']}:{cfg['PASSWORD']}".encode()
             self.auth = "Basic " + base64.b64encode(token).decode()
 
-    def _get(self, path, params):
-        url = f"{self.url}{path}?{urllib.parse.urlencode(params)}"
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    def _get(self, path, params=None):
+        url = f"{self.url}{path}"
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
         if self.auth:
             req.add_header("Authorization", self.auth)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with self._opener.open(req, timeout=self.timeout) as resp:
                 body = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as exc:
+            hint = " (cek PROMETHEUS_USERNAME/PASSWORD)" if exc.code in (401, 403) else ""
+            raise PrometheusError(f"Prometheus menjawab HTTP {exc.code}{hint}") from exc
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             raise PrometheusError(f"Gagal menghubungi Prometheus: {exc}") from exc
-        if body.get("status") != "success":
-            raise PrometheusError(f"Prometheus menolak query: {body.get('error', 'tanpa pesan')}")
-        return body["data"]["result"]
+        if not isinstance(body, dict) or body.get("status") != "success":
+            err = body.get("error", "tanpa pesan") if isinstance(body, dict) else "respons bukan JSON API"
+            raise PrometheusError(f"Prometheus menolak permintaan: {err}")
+        return body["data"]
 
     def query(self, promql):
-        return self._get("/api/v1/query", {"query": promql})
+        return self._get("/api/v1/query", {"query": promql})["result"]
 
     def query_range(self, promql, start, end, step):
         return self._get("/api/v1/query_range", {
             "query": promql, "start": f"{start.timestamp():.0f}",
             "end": f"{end.timestamp():.0f}", "step": f"{int(step)}s",
-        })
+        })["result"]
+
+    def alerts(self):
+        """Alert aktif (pending dan firing) beserta activeAt."""
+        return self._get("/api/v1/alerts")["alerts"]
+
+    def targets(self):
+        return self._get("/api/v1/targets", {"state": "active"})["activeTargets"]
+
+    def alert_rules(self):
+        return self._get("/api/v1/rules", {"type": "alert"})["groups"]
 
 
 def _ts(value):
     return datetime.fromtimestamp(float(value), tz=dt_timezone.utc)
+
+
+@dataclass
+class TargetSummary:
+    """Jumlah target web NVR yang benar-benar ada di Prometheus."""
+
+    total: int = 0
+    by_group: dict[str, int] = field(default_factory=dict)
+    matched: int = 0
+    unmatched: list[str] = field(default_factory=list)  # instance yang tidak ada di inventaris
+    sites_without_target: int = 0
+
+
+@dataclass
+class _History:
+    recoveries: list[Recovery] = field(default_factory=list)
+    down_since: dict[int, datetime | None] = field(default_factory=dict)
 
 
 class PrometheusSource:
@@ -213,23 +289,47 @@ class PrometheusSource:
         self.cfg = cfg or settings.PROMETHEUS
         self.client = client or PrometheusClient(self.cfg)
 
+    def _alert_since(self, matcher):
+        """activeAt paling awal per site dari alert gangguan NVR (pending atau firing)."""
+        names = set(self.cfg.get("ALERT_NAMES") or [])
+        if not names:
+            return {}
+        out = {}
+        for alert in self.client.alerts():
+            labels = alert.get("labels", {})
+            if labels.get("alertname") not in names:
+                continue
+            site = matcher.match(labels)
+            when = parse_rfc3339(alert.get("activeAt"))
+            if site is None or when is None:
+                continue
+            if site.pk not in out or when < out[site.pk]:
+                out[site.pk] = when
+        return out
+
     def snapshot(self, sites, now=None):
         now = now or timezone.now()
         sel = self.cfg["JOB_SELECTOR"]
-        matcher = SiteMatcher(sites, self.cfg["SITE_ID_LABEL"])
+        matcher = SiteMatcher(sites, self.cfg["SITE_ID_LABEL"], self.cfg.get("ROUTER_LABEL", ""))
         try:
             success = self.client.query(f"probe_success{{{sel}}}")
             sample_ts = self.client.query(f"timestamp(probe_success{{{sel}}})")
             up = self.client.query(f"up{{{sel}}}")
-            alerts = []
-            if self.cfg["ALERT_NAME"]:
-                alerts = self.client.query(
-                    f'ALERTS_FOR_STATE{{alertname="{self.cfg["ALERT_NAME"]}"}}'
-                )
         except PrometheusError as exc:
             log.warning("%s", exc)
             return Snapshot(source=self.name, reachable=False, checked_at=None, error=str(exc),
                             statuses={s.pk: SiteStatus(UNKNOWN, "Prometheus tidak bisa dihubungi") for s in sites})
+
+        try:
+            alert_since = self._alert_since(matcher)
+        except PrometheusError as exc:
+            log.warning("Daftar alert gagal diambil: %s", exc)
+            alert_since = {}
+        try:
+            history = self._history(sel, matcher, now)
+        except PrometheusError as exc:
+            log.warning("Riwayat probe hari ini gagal diambil: %s", exc)
+            history = _History()
 
         def by_site(result):
             out = {}
@@ -239,7 +339,7 @@ class PrometheusSource:
                     out[site.pk] = item["value"]
             return out
 
-        success_v, ts_v, up_v, alert_v = by_site(success), by_site(sample_ts), by_site(up), by_site(alerts)
+        success_v, ts_v, up_v = by_site(success), by_site(sample_ts), by_site(up)
         limit = stale_after()
         newest = None
         snap = Snapshot(source=self.name, reachable=True, checked_at=None)
@@ -257,29 +357,49 @@ class PrometheusSource:
             elif success_v[site.pk][1] == "1":
                 snap.statuses[site.pk] = SiteStatus(ONLINE, "Probe OK", probed_at=probed)
             else:
-                since = _ts(alert_v[site.pk][1]) if site.pk in alert_v else None
+                # Utamakan activeAt alert; jika alert belum ada, pakai awal gangguan dari riwayat hari ini.
+                since = alert_since.get(site.pk) or history.down_since.get(site.pk)
                 snap.statuses[site.pk] = SiteStatus(OFFLINE, "NVR tidak merespons", since=since, probed_at=probed)
         snap.checked_at = newest
-
-        try:
-            snap.recoveries = self._recoveries(sel, matcher, now)
-        except PrometheusError as exc:
-            log.warning("Riwayat pemulihan gagal diambil: %s", exc)
+        snap.recoveries = history.recoveries
+        snap.targets = self._target_summary(success, matcher, sites)
         return snap
 
-    def _recoveries(self, sel, matcher, now):
-        """Cari transisi 0 -> 1 pada probe_success sejak 00.00 WIB hari ini."""
+    def _target_summary(self, success, matcher, sites):
+        group_label = self.cfg.get("GROUP_LABEL", "")
+        summary = TargetSummary(total=len(success))
+        matched_pks = set()
+        for item in success:
+            labels = item["metric"]
+            if group_label:
+                g = labels.get(group_label) or "(tanpa label)"
+                summary.by_group[g] = summary.by_group.get(g, 0) + 1
+            site = matcher.match(labels)
+            if site is None:
+                summary.unmatched.append(labels.get("instance", "(tanpa instance)"))
+            else:
+                matched_pks.add(site.pk)
+        summary.matched = len(matched_pks)
+        summary.unmatched.sort()
+        summary.sites_without_target = sum(1 for s in sites if s.is_active and s.pk not in matched_pks)
+        return summary
+
+    def _history(self, sel, matcher, now):
+        """
+        Baca probe_success sejak 00.00 WIB hari ini. Hasilnya:
+        * transisi 0 -> 1 (panel Baru Pulih), kedipan satu sampel diabaikan;
+        * awal gangguan yang masih berlangsung (cadangan kolom "Sejak").
+        """
         start = local_midnight(now)
         step = max(15, self.cfg["SCRAPE_INTERVAL"])
         result = self.client.query_range(f"probe_success{{{sel}}}", start, now, step)
-        min_samples = 2  # abaikan kedipan satu sampel
-        found = []
+        min_samples = 2
+        out = _History()
         for series in result:
             site = matcher.match(series["metric"])
             if site is None:
                 continue
-            down_since, run = None, 0
-            first = True
+            down_since, run, first = None, 0, True
             for ts, val in series["values"]:
                 if val == "0":
                     if run == 0:
@@ -287,11 +407,13 @@ class PrometheusSource:
                     run += 1
                 elif run:
                     if run >= min_samples:
-                        found.append(Recovery(site.pk, _ts(ts), down_since))
+                        out.recoveries.append(Recovery(site.pk, _ts(ts), down_since))
                     run = 0
                 first = False
-        found.sort(key=lambda r: r.recovered_at, reverse=True)
-        return found
+            if run:
+                out.down_since[site.pk] = down_since
+        out.recoveries.sort(key=lambda r: r.recovered_at, reverse=True)
+        return out
 
 
 # ---------------------------------------------------------------------------

@@ -77,6 +77,13 @@
     ]);
   }
 
+  function targetNote(t) {
+    if (!t || data.source === "sample") return "";
+    var groups = Object.keys(t.by_group || {}).sort().map(function (g) { return t.by_group[g] + " " + g; });
+    return " · " + t.total + " target di Prometheus" + (groups.length ? " (" + groups.join(", ") + ")" : "") +
+      (t.unmatched ? ", " + t.unmatched + " belum ada di inventaris" : "");
+  }
+
   function render() {
     if (!data) return;
     var c = data.counts, th = data.thresholds;
@@ -87,7 +94,7 @@
     $("pct").textContent = String(c.online_pct).replace(".", ",");
     $("scope-total").textContent = c.total;
     $("source-note").textContent = (data.source === "sample" ? "status dari DATA CONTOH" : "status dari Prometheus") +
-      (c.inactive ? " · " + c.inactive + " site nonaktif tidak dihitung" : "");
+      (c.inactive ? " · " + c.inactive + " site nonaktif tidak dihitung" : "") + targetNote(data.targets);
     $("card-offline").classList.toggle("hot", c.offline > 0);
     $("off-note").textContent = c.offline > 0 ? "Probe berjalan, web NVR gagal merespons" : "Tidak ada gangguan";
     $("hdr").classList.toggle("alarm", c.offline > 0);

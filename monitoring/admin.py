@@ -13,9 +13,9 @@ class NvrRecordInline(admin.TabularInline):
 
 @admin.register(Site)
 class SiteAdmin(admin.ModelAdmin):
-    list_display = ["router_number", "site_id", "name", "nvr_host", "nvr_port", "nvr_sn",
+    list_display = ["router_number", "site_id", "name", "nvr_host", "nvr_port", "probe_target", "nvr_sn",
                     "camera_count", "channel_capacity", "is_active"]
-    search_fields = ["name", "site_id", "nvr_host", "nvr_sn"]
+    search_fields = ["name", "site_id", "nvr_host", "probe_target", "nvr_sn"]
     list_filter = ["is_active", "channel_capacity"]
     inlines = [NvrRecordInline]
 

@@ -10,7 +10,8 @@ from .forms import NvrSwapForm, SiteForm
 from .models import AuditLog, NvrRecord, Site
 from .networks import approved_networks
 from .roles import admin_required, viewer_required
-from .services import dashboard_payload, inventory_findings, record_audit, swap_nvr
+from . import status as st
+from .services import dashboard_payload, inventory_findings, record_audit, swap_nvr, target_findings
 
 
 @viewer_required
@@ -47,7 +48,7 @@ def site_list(request):
         "sites": sites,
         "q": q,
         "total": len(all_sites),
-        "findings": inventory_findings(all_sites),
+        "findings": inventory_findings(all_sites) + target_findings(st.get_snapshot(all_sites)),
         "audit": AuditLog.objects.select_related("user", "site")[:15],
     })
 

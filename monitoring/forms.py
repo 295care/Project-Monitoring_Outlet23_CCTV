@@ -14,7 +14,7 @@ class SiteForm(forms.ModelForm):
     class Meta:
         model = Site
         fields = [
-            "name", "router_number", "nvr_host", "nvr_port", "nvr_sn",
+            "name", "router_number", "nvr_host", "nvr_port", "probe_target", "nvr_sn",
             "camera_count", "channel_capacity", "is_active", "inactive_reason", "notes",
         ]
         widgets = {
@@ -22,6 +22,7 @@ class SiteForm(forms.ModelForm):
             "router_number": forms.NumberInput(attrs={"class": "m", "placeholder": "157"}),
             "nvr_host": forms.TextInput(attrs={"class": "m", "placeholder": "192.168.x.100"}),
             "nvr_port": forms.NumberInput(attrs={"class": "m"}),
+            "probe_target": forms.TextInput(attrs={"class": "m", "placeholder": "203.0.113.10:3881"}),
             "nvr_sn": forms.TextInput(attrs={"class": "m", "placeholder": "Contoh: DEMO123456"}),
             "camera_count": forms.NumberInput(attrs={"class": "m"}),
         }

@@ -13,7 +13,7 @@ mulai tahap 2).
 | Tahap | Isi | Status |
 |---|---|---|
 | 1 | Proyek Django lokal dengan data contoh, tampilan desktop dan mode TV | **selesai (repo ini)** |
-| 2 | Hubungkan ke Prometheus baca-saja, cocokkan status dan jumlah target | kode siap, belum diuji ke VPS |
+| 2 | Hubungkan ke Prometheus baca-saja, cocokkan status dan jumlah target | kode dan tes siap, menunggu uji ke VPS (`cek_prometheus`) |
 | 3 | Impor inventaris asli ke SQLite, uji Tambah Site satu target, lalu sinkronisasi `file_sd` | impor CSV siap, sinkronisasi belum |
 | 4 | Live View ke web NVR (tombol sudah ada), pemutar video di aplikasi | tombol siap |
 
@@ -101,7 +101,7 @@ python manage.py import_sites data/outlet23.csv --commit   # simpan
 ```
 
 Kolom yang dikenali: `Router`, `Nama Outlet`, `IP NVR`, `Port`, `Kamera`, `Kanal`,
-`SN NVR`, `Site ID`, `Aktif`, `Keterangan`. Kolom lain, termasuk password, diabaikan.
+`SN NVR`, `Site ID`, `Aktif`, `Keterangan`, `Alamat Probe` (atau `IP Publik` + `Port Publik`). Kolom lain, termasuk password, diabaikan.
 Baris yang alamatnya di luar jaringan yang disetujui dilewati, dan SN yang sudah
 dipakai site lain dikosongkan. Semuanya dilaporkan di output.
 
@@ -118,22 +118,103 @@ Lihat `.env.example` untuk daftar lengkap. Yang utama:
 | `PROMETHEUS_URL` | | mis. `http://127.0.0.1:9090` |
 | `PROMETHEUS_JOB_SELECTOR` | `job="blackbox"` | selector job blackbox web NVR |
 | `PROMETHEUS_SCRAPE_INTERVAL` | `60` | detik, dipakai untuk batas kedaluwarsa |
-| `PROMETHEUS_ALERT_NAME` | | nama alert untuk kolom "Sejak" (`ALERTS_FOR_STATE`) |
+| `PROMETHEUS_USERNAME` / `PROMETHEUS_PASSWORD` | | basic auth ke Prometheus (jangan di-commit) |
+| `PROMETHEUS_ALERT_NAMES` | | nama alert gangguan NVR untuk kolom "Sejak", pisahkan koma |
 | `PROMETHEUS_SITE_ID_LABEL` | `site_id` | label ID site jika sudah ada di target |
+| `PROMETHEUS_ROUTER_LABEL` | | label nomor router, cadangan pencocokan |
+| `PROMETHEUS_GROUP_LABEL` | | label pembeda target alert/observe untuk rincian jumlah target |
 | `DASHBOARD_REFRESH_SECONDS` | `30` | |
 | `APPROVED_NETWORKS` | `192.168.0.0/16,17.16.0.0/16@156` | `CIDR[@router_minimal]` |
 
-## Tahap 2: menghubungkan ke Prometheus (belum dijalankan)
+## Tahap 2: menghubungkan ke Prometheus (baca-saja)
 
-Belum ada perubahan apa pun di VPS. Saat tahap 2:
+Aplikasi hanya memanggil endpoint GET Prometheus: `/api/v1/query`,
+`/api/v1/query_range`, dan `/api/v1/alerts` (plus `/api/v1/targets` dan
+`/api/v1/rules` untuk perintah cek). Tidak ada yang ditulis ke Prometheus,
+Alertmanager, atau bot Telegram, dan dashboard tidak terhubung ke Telegram.
+Proxy sistem diabaikan karena Prometheus diakses lewat jaringan internal/VPN.
 
-1. Jalankan Django sebagai layanan terpisah, set `STATUS_SOURCE=prometheus` dan `PROMETHEUS_URL`.
-2. Sesuaikan `PROMETHEUS_JOB_SELECTOR` dan `PROMETHEUS_ALERT_NAME` dengan konfigurasi di VPS.
-3. Cocokkan jumlah Online/Offline/Belum terverifikasi dengan Prometheus untuk cakupan target yang sama.
+**Jangan buka Prometheus ke internet publik.** Akses sebaiknya lewat VPN
+(WireGuard/Tailscale) atau terowongan SSH, dengan basic auth bila memungkinkan.
 
-Pencocokan target ke site memakai label `site_id` bila ada, lalu `instance`
-(host dan port). Panel Baru Pulih dihitung dari transisi `probe_success` 0 → 1
-sejak 00.00 WIB.
+### Yang sudah diketahui dari Prometheus di VPS (11 Des 2026)
+
+- Job web NVR: `cctv-nvr`, 155 target.
+- Label target: `instance`, `job`, `monitor_mode` (pembeda alert/observe), `site`, `gateway`.
+- Aturan alert (grup `site23`): `CCTVWebTidakMerespons` dan `CCTVProbeTidakTerbaca`.
+  Kolom "Sejak" memakai `CCTVWebTidakMerespons`, karena itu yang berarti web NVR tidak merespons.
+- Jumlah per `monitor_mode`: 139 `alert`, 16 `observe`.
+- `instance` berupa **IP publik gateway + port dari ISP** (mis. `http://203.0.113.10:3881/`),
+  bukan IP lokal NVR. Label `site` berisi nama outlet (bisa sama di beberapa router), jadi tidak
+  dipakai sebagai kunci.
+
+### Alamat probe
+
+Karena itu setiap site punya kolom **Alamat probe** (`IP:port` yang dicek Prometheus).
+Pencocokan status memakai kolom ini lebih dulu. Isi saat impor:
+
+```bat
+rem jika sheet punya kolom "Alamat Probe" atau "IP Publik" + "Port Publik"
+python manage.py import_sites data\outlet23.csv
+
+rem jika belum ada kolomnya: bawaan gateway:(3880 + nomor router), router 1 = 3881
+python manage.py import_sites data\outlet23.csv --probe-gateway IP_PUBLIK --probe-port-base 3880
+```
+
+Port ditetapkan ISP, jadi rumus bawaan wajib dicek: jalankan `cek_prometheus` dan pastikan
+"target belum ada di inventaris" dan "site tanpa target" bernilai 0. Alamat probe juga bisa
+diubah per site di formulir Edit.
+
+### Langkah uji pertama (Windows CMD)
+
+```bat
+set DJANGO_DEBUG=1
+set PROMETHEUS_URL=http://10.x.x.x:9090
+set PROMETHEUS_USERNAME=...
+set PROMETHEUS_PASSWORD=...
+python manage.py cek_prometheus
+```
+
+Contoh lewat terowongan SSH (jendela CMD lain): `ssh -N -L 9090:127.0.0.1:9090 user@vps`,
+lalu pakai `PROMETHEUS_URL=http://127.0.0.1:9090`.
+
+`cek_prometheus` menampilkan job yang punya `probe_success` beserta jumlah targetnya,
+label yang tersedia (untuk ID site, nomor router, dan pembeda alert/observe),
+interval scrape, nama aturan alert, lalu hasil Online/Offline/Belum terverifikasi
+dengan konfigurasi saat ini dan selisih target dengan inventaris. Outputnya berisi
+alamat outlet, jadi jangan di-commit.
+
+Setelah nilai-nilainya cocok, jalankan dashboard:
+
+```bat
+set STATUS_SOURCE=prometheus
+set PROMETHEUS_JOB_SELECTOR=job="nama-job-blackbox"
+set PROMETHEUS_ALERT_NAMES=NamaAlertNvr
+python manage.py runserver
+```
+
+### Cara data dihitung
+
+- **Status**: `probe_success` digabung dengan `up` dan `timestamp()` sampel. `up=0`,
+  tanpa data, atau sampel lebih tua dari `PROMETHEUS_STALE_FACTOR` × interval scrape
+  menjadi Belum terverifikasi.
+- **Sejak**: `activeAt` paling awal dari alert di `PROMETHEUS_ALERT_NAMES`
+  (pending atau firing). Jika alert belum muncul, dipakai awal gangguan dari riwayat
+  `probe_success` hari ini. Jika gangguan sudah ada sejak sebelum 00.00 dan tidak ada
+  alert, kolom tampil "—".
+- **Baru Pulih**: transisi `probe_success` 0 → 1 sejak 00.00 WIB (range query),
+  gangguan satu sampel diabaikan.
+- **Jumlah target**: dihitung dari seri `probe_success` yang ada di Prometheus, dirinci
+  per `PROMETHEUS_GROUP_LABEL` bila diatur. Kelola Site menampilkan target yang belum ada
+  di inventaris dan site yang tidak punya target.
+- **Pencocokan target ke site**: label `PROMETHEUS_SITE_ID_LABEL`, lalu Alamat probe,
+  lalu `instance` sebagai alamat web NVR (host dan port), host saja bila unik, lalu `PROMETHEUS_ROUTER_LABEL` bila unik.
+  Nama outlet tidak dipakai.
+- Jika `/api/v1/alerts` atau range query gagal, status tetap tampil; hanya kolom Sejak
+  dan panel Baru Pulih yang kosong.
+
+Saat inventaris masih berisi data contoh, hampir semua target akan tampil sebagai
+"belum ada di inventaris". Itu normal sampai data asli diimpor (tahap 3).
 
 ## Struktur
 
@@ -143,6 +224,6 @@ monitoring/models.py     Site, NvrRecord (riwayat SN), AuditLog
 monitoring/status.py     sumber status: data contoh dan Prometheus baca-saja
 monitoring/services.py   penyusun data dashboard, temuan inventaris, ganti NVR
 monitoring/networks.py   validasi jaringan yang disetujui
-monitoring/management/commands/   setup_roles, load_sample_data, import_sites
+monitoring/management/commands/   setup_roles, load_sample_data, import_sites, cek_prometheus
 monitoring/static/monitoring/      CSS dan JS dashboard (tanpa framework)
 ```

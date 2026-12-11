@@ -146,3 +146,72 @@ class ImportTests(TestCase):
         call_command("import_sites", str(FIXTURE), "--commit", stdout=StringIO())
         self.assertEqual(Site.objects.count(), 4)
         self.assertEqual(Site.objects.filter(name="Contoh Satu").count(), 2)
+
+
+class PrometheusViewTests(TestCase):
+    """Dashboard dan Kelola Site saat sumber status Prometheus (dengan klien tiruan)."""
+
+    def setUp(self):
+        from unittest import mock
+
+        from monitoring import status as st
+        from monitoring.tests.test_status import CFG, FakeClient, vec
+
+        cache.clear()
+        self.admin = User.objects.create_user("adm", password="x-pass-12345")
+        self.admin.groups.add(Group.objects.create(name=ADMIN))
+        Site.objects.create(site_id="S23-001", name="A", router_number=1, nvr_host="192.168.31.100")
+        Site.objects.create(site_id="S23-002", name="B", router_number=2, nvr_host="192.168.32.100")
+        client = FakeClient({"probe_success": [
+            vec("http://192.168.31.100", "1", mode="alert"), vec("http://10.1.1.1", "1", mode="observe"),
+        ]})
+        source = st.PrometheusSource(client=client, cfg=CFG)
+        patcher = mock.patch.object(st, "get_source", return_value=source)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(cache.clear)
+
+    def test_payload_targets(self):
+        self.client.force_login(self.admin)
+        data = self.client.get(reverse("status_api")).json()
+        self.assertEqual(data["source"], "prometheus")
+        self.assertEqual(data["targets"]["total"], 2)
+        self.assertEqual(data["targets"]["by_group"], {"alert": 1, "observe": 1})
+        self.assertEqual(data["targets"]["unmatched"], 1)
+        self.assertNotIn("10.1.1.1", str(data["targets"]))  # alamat hanya untuk admin di Kelola Site
+
+    def test_site_list_shows_target_findings(self):
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse("site_list")).content.decode()
+        self.assertIn("Prometheus memiliki 2 target web NVR (1 alert, 1 observe)", html)
+        self.assertIn("http://10.1.1.1", html)
+        self.assertIn("1 site aktif di inventaris tidak punya target", html)
+
+
+class ImportProbeTests(TestCase):
+    def write_csv(self, text):
+        import tempfile
+        f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8")
+        f.write(text)
+        f.close()
+        self.addCleanup(Path(f.name).unlink)
+        return f.name
+
+    def test_probe_column_from_sheet(self):
+        path = self.write_csv("Router,Nama Outlet,IP NVR,IP Publik,Port Publik\n"
+                              "1,A,192.168.31.100,203.0.113.10,3881\n"
+                              "2,B,192.168.32.100,203.0.113.10,3881\n")
+        out = StringIO()
+        call_command("import_sites", path, "--commit", stdout=out)
+        self.assertEqual(Site.objects.get(router_number=1).probe_target, "203.0.113.10:3881")
+        self.assertEqual(Site.objects.get(router_number=2).probe_target, "")  # duplikat dikosongkan
+        self.assertIn("alamat probe dikosongkan", out.getvalue())
+
+    def test_probe_default_from_router_number(self):
+        path = self.write_csv("Router,Nama Outlet,IP NVR\n1,A,192.168.31.100\n12,B,192.168.42.100\n")
+        out = StringIO()
+        call_command("import_sites", path, "--commit", "--probe-gateway", "203.0.113.10",
+                     "--probe-port-base", "3880", stdout=out)
+        self.assertEqual(Site.objects.get(router_number=1).probe_target, "203.0.113.10:3881")
+        self.assertEqual(Site.objects.get(router_number=12).probe_target, "203.0.113.10:3892")
+        self.assertIn("2 alamat probe dari rumus bawaan", out.getvalue())

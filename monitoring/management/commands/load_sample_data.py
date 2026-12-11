@@ -55,6 +55,7 @@ class Command(BaseCommand):
             site = Site.objects.create(
                 site_id=f"S23-{router:03d}", name=name, router_number=router,
                 nvr_host=host, nvr_port=80 if i % 10 else 8080, nvr_sn=sn,
+                probe_target="" if router >= 157 else f"203.0.113.10:{3880 + router}",
                 channel_capacity=cap, camera_count=cams, is_active=active,
                 inactive_reason="" if active else "Unit hilang (contoh)",
             )

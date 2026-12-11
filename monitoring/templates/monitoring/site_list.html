@@ -75,7 +75,7 @@
           <tr{% if s.check_level %} class="q-{{ s.check_level }}"{% endif %}>
             <td class="m small">{{ s.site_id }}</td>
             <th scope="row">{{ s.name|default:"(tanpa nama)" }}
-              {% if s.issues %}<div class="q-badges">{% for i in s.issues %}<span class="q-badge {{ i.level }}" title="{{ i.detail }}">{{ i.label }}</span>{% endfor %}</div>{% endif %}
+              {% if s.issues %}<div class="q-badges">{% for i in s.issues|slice:":2" %}<span class="q-badge {{ i.level }}" title="{{ i.detail }}">{{ i.label }}</span>{% endfor %}{% if s.issues|length > 2 %}<span class="q-badge more" title="{% for i in s.issues|slice:'2:' %}{{ i.label }}: {{ i.detail }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}">+{{ s.issues|length|add:"-2" }}</span>{% endif %}</div>{% endif %}
               {% if not s.is_active %}<div><span class="st-ina">NONAKTIF</span> <span class="tiny muted">{{ s.inactive_reason }}</span></div>
               {% elif s.notes %}<div class="tiny muted">{{ s.notes }}</div>{% endif %}
             </th>

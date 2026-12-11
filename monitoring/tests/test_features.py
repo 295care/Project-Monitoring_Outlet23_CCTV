@@ -410,3 +410,21 @@ class DataQualityTests(Base):
         issues = quality.check_sites([x, y])
         self.assertEqual({i.code for i in issues[101] if i.level == quality.RED}, {"ip", "probe", "router"})
         self.assertIn("S23-102", next(i.detail for i in issues[101] if i.code == "router"))
+
+    def test_empty_probe_only_flagged_for_prometheus(self):
+        from types import SimpleNamespace
+        from monitoring import quality
+        x = Site(pk=101, site_id="S23-101", name="A", router_number=5, nvr_host="192.168.35.100", nvr_sn="S1")
+        sample = SimpleNamespace(source="sample", targets=None)
+        prom = SimpleNamespace(source="prometheus", targets=SimpleNamespace(matched_pks=set()))
+        self.assertNotIn(101, quality.check_sites([x], sample))
+        self.assertEqual([i.code for i in quality.check_sites([x], prom)[101]], ["no_probe"])
+
+    def test_sample_data_has_demo_problems(self):
+        from io import StringIO
+        from django.core.management import call_command
+        call_command("load_sample_data", "--reset", stdout=StringIO())
+        self.client.force_login(self.op)
+        data = self.api()
+        self.assertGreaterEqual(data["counts"]["check_red"], 2)
+        self.assertLess(data["counts"]["check"], 15)

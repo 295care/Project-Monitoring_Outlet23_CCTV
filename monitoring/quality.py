@@ -86,6 +86,7 @@ def check_sites(sites, snap=None, open_notes=None, today=None):
                 add(s, _issue(code, detail))
 
     # --- data kurang / tidak wajar -----------------------------------------
+    prom_mode = snap is not None and getattr(snap, "source", "") == "prometheus"
     prom = snap is not None and getattr(snap, "source", "") == "prometheus" and getattr(snap, "targets", None)
     matched = set(getattr(snap.targets, "matched_pks", ()) or ()) if prom else set()
     for s in sites:
@@ -93,7 +94,8 @@ def check_sites(sites, snap=None, open_notes=None, today=None):
             add(s, _issue("no_name", "Isi nama outlet"))
         if s.is_active and not s.nvr_sn:
             add(s, _issue("no_sn", "SN NVR belum diisi"))
-        if s.is_active and not s.probe_target:
+        # Alamat probe hanya berarti saat status dibaca dari Prometheus.
+        if prom_mode and s.is_active and not s.probe_target:
             add(s, _issue("no_probe", "Alamat probe belum diisi, status tidak bisa dicocokkan dengan Prometheus"))
         if s.camera_count is not None and s.channel_capacity is not None and s.camera_count > s.channel_capacity:
             add(s, _issue("cams", f"{s.camera_count} kamera di NVR {s.channel_capacity} kanal"))

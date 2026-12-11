@@ -60,6 +60,10 @@ class Command(BaseCommand):
                 inactive_reason="" if active else "Unit hilang (contoh)",
             )
             NvrRecord.objects.create(site=site, sn=sn, channel_capacity=cap, camera_count=cams, reason="awal")
+        # Contoh masalah data untuk demo "Perlu dicek": SN kembar (merah) dan kamera melebihi kanal (kuning).
+        twin = Site.objects.get(router_number=8)
+        Site.objects.filter(router_number=12).update(nvr_sn=twin.nvr_sn)
+        Site.objects.filter(router_number=25).update(camera_count=6, channel_capacity=4)
         # Contoh catatan offline pada beberapa site yang offline di data contoh (router % 9 == 4).
         today = timezone.localdate()
         samples = [("internet", "Menunggu pemasangan internet dari ISP", 5), ("teknisi", "", 2),

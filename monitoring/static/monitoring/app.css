@@ -238,3 +238,4 @@ tr.q-red { background: rgba(255,107,107,.05); }
 .check-filter.on { background: rgba(245,196,81,.14); }
 .q-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; vertical-align: 0; }
 .q-dot.red { background: #ff6b6b; } .q-dot.yellow { background: #f5c451; }
+.q-badge.more { color: var(--text-2); background: #1d2733; border: 1px solid var(--line-2); }

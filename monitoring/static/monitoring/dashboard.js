@@ -37,7 +37,10 @@
     else if (s.status === "online") badge = el("span", { cls: "st-on", text: "ONLINE" });
     else if (s.status === "unknown") badge = el("span", { cls: "st-unk", text: "BELUM TERVERIFIKASI" });
     else badge = el("span", { cls: "st-ina", text: "NONAKTIF" });
-    return el("td", null, [badge, el("div", { cls: "tiny muted", style: "margin-top:3px", text: s.reason })]);
+    // Online: cukup badge, detail teknis (Probe OK · HTTP 200) hanya di tooltip.
+    if (s.reason) badge.setAttribute("title", s.reason);
+    var showReason = s.reason && s.status !== "online";
+    return el("td", null, [badge, showReason ? el("div", { cls: "tiny muted", style: "margin-top:3px", text: s.reason }) : null]);
   }
 
   function rfMatch(s) {

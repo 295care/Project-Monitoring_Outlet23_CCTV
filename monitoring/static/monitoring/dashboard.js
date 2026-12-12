@@ -87,7 +87,23 @@
     return el("td", null, [el("div", { cls: "actions" }, items)]);
   }
 
+  function chanCell(c) {
+    if (!c.ok) return el("td", null, [el("span", { cls: "m warn small", text: "gagal baca" }), el("div", { cls: "tiny muted", text: c.error })]);
+    var bar = el("span", { cls: "bar" });
+    for (var i = 0; i < c.up; i++) bar.appendChild(el("i"));
+    for (var j = 0; j < c.down.length; j++) bar.appendChild(el("i", { cls: "d" }));
+    for (var k = 0; k < c.empty; k++) bar.appendChild(el("i", { cls: "e" }));
+    var lvl = c.down.length === 0 ? "ok" : (c.up === 0 ? "bad" : "warn");
+    var note = c.down.length === 0 ? "semua normal · " + c.checked_label
+      : c.down.map(function (d) { return "CH" + d.ch + (d.name ? " " + d.name : ""); }).join(", ") + " mati";
+    return el("td", null, [
+      el("span", { cls: "chan " + lvl }, [bar, el("b", { text: c.up + "/" + c.total })]),
+      el("div", { cls: "tiny muted", text: note })
+    ]);
+  }
+
   function camCell(s) {
+    if (s.chan) return chanCell(s.chan);
     if (s.cams === null) return el("td", null, [el("span", { cls: "m faint", text: "—" }), el("div", { cls: "tiny muted", text: "belum diisi" })]);
     var txt = s.cap ? s.cams + "/" + s.cap : String(s.cams);
     return el("td", null, [

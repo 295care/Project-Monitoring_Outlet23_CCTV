@@ -142,6 +142,10 @@ systemctl is-active --quiet outlet23 || { journalctl -u outlet23 -n 40 --no-page
 # Perekam riwayat offline (menu History): hanya aktif jika sumber status Prometheus.
 install -m 644 "$APP_DIR/deploy/outlet23-catat.service" /etc/systemd/system/outlet23-catat.service
 install -m 644 "$APP_DIR/deploy/outlet23-catat.timer" /etc/systemd/system/outlet23-catat.timer
+# Uji coba kamera per kanal: aktif setelah akun monitor NVR diatur (sudo outlet23-nvr-monitor).
+install -m 644 "$APP_DIR/deploy/outlet23-kanal.service" /etc/systemd/system/outlet23-kanal.service
+install -m 644 "$APP_DIR/deploy/outlet23-kanal.timer" /etc/systemd/system/outlet23-kanal.timer
+install -m 755 "$APP_DIR/deploy/outlet23-nvr-monitor" /usr/local/bin/outlet23-nvr-monitor
 systemctl daemon-reload
 if grep -q '^STATUS_SOURCE=prometheus' "$ENV_FILE"; then
     systemctl enable --now outlet23-catat.timer >/dev/null

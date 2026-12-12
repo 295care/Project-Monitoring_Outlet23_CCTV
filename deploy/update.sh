@@ -9,6 +9,7 @@ echo "==> Memasang paket Python"
 .venv/bin/pip install -q -r requirements-prod.txt
 install -m 755 deploy/outlet23-manage /usr/local/bin/outlet23-manage
 install -m 755 deploy/update.sh /usr/local/bin/outlet23-update
+install -m 755 deploy/outlet23-nvr-monitor /usr/local/bin/outlet23-nvr-monitor
 echo "==> Memperbarui database"
 outlet23-manage migrate --noinput
 outlet23-manage setup_roles
@@ -18,7 +19,11 @@ echo "==> Memulai ulang layanan"
 install -m 644 deploy/outlet23.service /etc/systemd/system/outlet23.service
 install -m 644 deploy/outlet23-catat.service /etc/systemd/system/outlet23-catat.service
 install -m 644 deploy/outlet23-catat.timer /etc/systemd/system/outlet23-catat.timer
+install -m 644 deploy/outlet23-kanal.service /etc/systemd/system/outlet23-kanal.service
+install -m 644 deploy/outlet23-kanal.timer /etc/systemd/system/outlet23-kanal.timer
 systemctl daemon-reload
 systemctl restart outlet23
+# Jadwal kamera per kanal hanya jalan jika akun monitor NVR sudah diatur.
+[ -f /etc/outlet23/nvr-monitor.env ] && systemctl enable --now outlet23-kanal.timer >/dev/null 2>&1 || true
 sleep 2
 systemctl is-active --quiet outlet23 && echo "Selesai. Layanan berjalan." || { journalctl -u outlet23 -n 40 --no-pager; exit 1; }

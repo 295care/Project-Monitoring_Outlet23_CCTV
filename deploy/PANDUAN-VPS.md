@@ -150,15 +150,20 @@ Data asli dan Prometheus disambungkan di tahap berikutnya.
 | Perintah Django lain | `outlet23-manage <perintah>` (mis. `outlet23-manage cek_prometheus`) |
 | Ubah pengaturan | `nano /etc/outlet23/outlet23.env` lalu `systemctl restart outlet23` |
 
-## Pindah dari IP ke domain
+## Ganti domain atau subdomain (misalnya ada revisi nama)
 
-Setelah domain diarahkan ke VPS, cukup jalankan ulang skrip dengan domain:
+Subdomain bisa diganti kapan saja. Data, akun, dan SECRET_KEY tidak berubah.
 
-```bash
-bash /srv/outlet23/deploy/install.sh cms.domainanda.com email@anda.com
-```
+1. Tambah A record untuk nama baru di DNS (sama seperti langkah 1), arahkan ke IP VPS.
+2. Tunggu 5 sampai 30 menit, lalu jalankan ulang skrip dengan nama baru:
 
-SECRET_KEY dan database tidak berubah.
+   ```bash
+   bash /srv/outlet23/deploy/install.sh namabaru.295solution.co.id email@anda.com
+   ```
+
+   Skrip menulis ulang pengaturan Nginx dan Django untuk nama baru dan memasang
+   sertifikat HTTPS baru. Cara yang sama dipakai untuk pindah dari `http://IP` ke domain.
+3. Setelah alamat baru bisa dibuka, A record lama boleh dihapus di DNS.
 
 ## Jika ada masalah
 

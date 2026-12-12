@@ -247,6 +247,9 @@ class UserManagementTests(Base):
         self.assertTrue(self.client.login(username="ops.baru", password=pw))
         r = self.client.get(reverse("dashboard"))
         self.assertRedirects(r, reverse("password_change"), fetch_redirect_response=False)
+        page = self.client.get(reverse("password_change"))
+        self.assertContains(page, 'data-pw-rules data-username="ops.baru"')
+        self.assertContains(page, "monitoring/password")
         r = self.client.post(reverse("password_change"), {"old_password": pw, "new_password1": "Kopi-Susu-2026!",
                                                           "new_password2": "Kopi-Susu-2026!"})
         self.assertEqual(r.status_code, 302)

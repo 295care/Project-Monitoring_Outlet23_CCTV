@@ -1,0 +1,156 @@
+# Panduan pasang dashboard di VPS Hostinger
+
+Panduan ini memasang Dashboard CMS Outlet 23 di VPS Hostinger dengan
+**Django + Gunicorn + Nginx + PostgreSQL + HTTPS (Let's Encrypt)**.
+Sebagian besar pekerjaan dilakukan otomatis oleh skrip `deploy/install.sh`.
+
+> **Jangan pernah** mengirim password root, SECRET_KEY, atau isi file
+> `/etc/outlet23/outlet23.env` ke chat, email, atau GitHub.
+
+## Yang perlu disiapkan
+
+| Hal | Keterangan |
+|---|---|
+| VPS Hostinger | Template OS **Ubuntu 24.04** (polos, tanpa panel). RAM 1 GB sudah cukup untuk mulai. |
+| Domain/subdomain (disarankan) | Contoh `cms.domainanda.com`. Tanpa domain tetap bisa dicoba lewat `http://IP-VPS`, tapi belum HTTPS. |
+| Akses GitHub | Untuk menambahkan *deploy key* di repo (langkah 3). |
+
+## Langkah 1 · Arahkan domain ke VPS (lewati jika belum punya domain)
+
+1. Lihat **IP VPS** di hPanel → VPS → Ringkasan (contoh `123.45.67.89`).
+2. Buka pengaturan DNS domain (hPanel → Domain → DNS, atau di tempat domain dibeli).
+3. Tambah record:
+   * Tipe: `A`
+   * Nama: `cms` (untuk `cms.domainanda.com`)
+   * Isi/Points to: IP VPS
+   * TTL: bawaan
+4. Tunggu 5 sampai 30 menit.
+
+## Langkah 2 · Masuk ke VPS
+
+Pilih salah satu:
+
+* **Paling mudah:** hPanel → VPS → tombol **Browser terminal**.
+* **Dari laptop Windows:** buka PowerShell, ketik `ssh root@IP-VPS`, lalu ketik
+  password root VPS (huruf tidak terlihat saat diketik, itu normal).
+
+Kalau berhasil, akan muncul baris seperti `root@srv12345:~#`.
+
+Semua perintah di bawah diketik di VPS ini, satu blok per langkah. Cara aman:
+salin satu blok, tempel (klik kanan atau Ctrl+Shift+V), tekan Enter, tunggu
+sampai selesai.
+
+## Langkah 3 · Ambil kode dari GitHub
+
+Repo ini privat, jadi VPS perlu "kunci baca" (*deploy key*).
+
+```bash
+apt update && apt install -y git
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/outlet23_deploy -C "vps-outlet23"
+cat /root/.ssh/outlet23_deploy.pub
+```
+
+Baris terakhir menampilkan satu baris panjang diawali `ssh-ed25519`. Ini kunci
+**publik** (aman dilihat orang lain). Salin seluruh barisnya, lalu:
+
+1. Buka repo di GitHub → **Settings** → **Deploy keys** → **Add deploy key**.
+2. Title: `VPS Hostinger`. Key: tempel baris tadi.
+3. **Jangan** centang *Allow write access*. Klik **Add key**.
+
+Kembali ke VPS:
+
+```bash
+git clone -c core.sshCommand="ssh -i /root/.ssh/outlet23_deploy -o StrictHostKeyChecking=accept-new" \
+    git@github.com:295care/project-monitoring_outlet23_cctv.git /srv/outlet23
+```
+
+Berhasil jika muncul `Receiving objects: 100%` dan tidak ada tulisan `Permission denied`.
+
+## Langkah 4 · Jalankan skrip pemasangan
+
+Dengan domain (ganti dengan domain dan email Anda; email dipakai Let's Encrypt
+untuk pemberitahuan sertifikat):
+
+```bash
+bash /srv/outlet23/deploy/install.sh cms.domainanda.com email@anda.com
+```
+
+Tanpa domain (uji dulu lewat IP):
+
+```bash
+bash /srv/outlet23/deploy/install.sh
+```
+
+Skrip berjalan 3 sampai 5 menit dan menampilkan langkah `1/9` sampai `9/9`.
+Yang dikerjakan:
+
+1. Memasang Python, PostgreSQL, Nginx, Certbot, firewall.
+2. Membuat user sistem `outlet23` untuk menjalankan aplikasi.
+3. Membuat database PostgreSQL `outlet23` (tanpa password, hanya bisa diakses dari VPS ini).
+4. Membuat `/etc/outlet23/outlet23.env` berisi SECRET_KEY acak, `DEBUG` mati, dan domain.
+5. Memasang paket Python di `/srv/outlet23/.venv`.
+6. Membuat tabel database dan grup Viewer/Operator/Admin, mengumpulkan file statis.
+7. Menjalankan Gunicorn sebagai layanan `outlet23` (otomatis hidup lagi setelah VPS restart).
+8. Mengatur Nginx dan firewall (hanya port SSH, 80, 443 yang dibuka).
+9. Memasang sertifikat HTTPS dan perpanjangan otomatis.
+
+Jika di akhir muncul **SELESAI**, lanjut ke langkah 5. Jika muncul tulisan
+merah **GAGAL**, salin pesan merah dan beberapa baris di atasnya (pastikan tidak
+ada password di dalamnya) lalu kirim ke Claude.
+
+## Langkah 5 · Buat akun admin pertama
+
+```bash
+outlet23-manage createsuperuser
+```
+
+Isi username, email (boleh kosong), dan password minimal 10 karakter. Akun lain
+dibuat lewat menu **Pengaturan → Pengguna** setelah login.
+
+## Langkah 6 · Coba buka dashboard
+
+* Dengan domain: `https://cms.domainanda.com`
+* Tanpa domain: `http://IP-VPS`
+
+Saat ini dashboard masih memakai **data contoh** (`STATUS_SOURCE=sample`).
+Data asli dan Prometheus disambungkan di tahap berikutnya.
+
+## Perintah sehari-hari
+
+| Perlu apa | Perintah |
+|---|---|
+| Ambil update terbaru dari GitHub | `outlet23-update` |
+| Cek layanan jalan atau tidak | `systemctl status outlet23` |
+| Lihat log aplikasi | `journalctl -u outlet23 -n 100 --no-pager` |
+| Restart aplikasi | `systemctl restart outlet23` |
+| Perintah Django lain | `outlet23-manage <perintah>` (mis. `outlet23-manage cek_prometheus`) |
+| Ubah pengaturan | `nano /etc/outlet23/outlet23.env` lalu `systemctl restart outlet23` |
+
+## Pindah dari IP ke domain
+
+Setelah domain diarahkan ke VPS, cukup jalankan ulang skrip dengan domain:
+
+```bash
+bash /srv/outlet23/deploy/install.sh cms.domainanda.com email@anda.com
+```
+
+SECRET_KEY dan database tidak berubah.
+
+## Jika ada masalah
+
+| Gejala | Penyebab umum | Solusi |
+|---|---|---|
+| `Permission denied (publickey)` saat clone | Deploy key belum ditambahkan atau salah salin | Ulangi langkah 3, salin satu baris penuh `ssh-ed25519 ...` |
+| Peringatan "Domain mengarah ke ... bukan ke IP VPS" | DNS belum menyebar atau A record salah | Cek A record, tunggu, jalankan ulang skrip |
+| Browser tidak bisa membuka sama sekali | Firewall Hostinger di hPanel menutup port | hPanel → VPS → Firewall: izinkan port 22, 80, 443 (atau nonaktifkan aturan yang menutup) |
+| `Bad Request (400)` | Alamat yang dibuka tidak ada di `DJANGO_ALLOWED_HOSTS` | Jalankan ulang skrip dengan domain yang benar |
+| `502 Bad Gateway` | Layanan `outlet23` mati | `journalctl -u outlet23 -n 50 --no-pager`, kirim isinya ke Claude |
+| Tidak bisa login lewat `http://IP` | Cookie aman butuh HTTPS | Skrip sudah mematikannya untuk mode IP; pastikan skrip dijalankan tanpa domain |
+
+## Tahap berikutnya (belum sekarang)
+
+1. **Akses Prometheus** dari VPS ini ke VPS NOC lewat WireGuard atau izin per IP,
+   lalu uji `outlet23-manage cek_prometheus`.
+2. **Impor data site asli** dengan `outlet23-manage import_sites`.
+3. **Jadwal `catat_offline` tiap 5 menit** (systemd timer atau cron).
+4. Ganti `STATUS_SOURCE=prometheus` di `/etc/outlet23/outlet23.env`.

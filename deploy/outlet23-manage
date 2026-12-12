@@ -1,0 +1,12 @@
+#!/bin/sh
+# Jalankan perintah Django (manage.py) di VPS dengan pengaturan produksi.
+# Contoh: outlet23-manage createsuperuser
+#         outlet23-manage catat_offline
+#         outlet23-manage cek_prometheus
+set -e
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan sebagai root: sudo outlet23-manage $*"; exit 1; }
+cd /srv/outlet23
+exec runuser -u outlet23 -- /bin/sh -c '
+    set -a; . /etc/outlet23/outlet23.env; set +a
+    exec /srv/outlet23/.venv/bin/python /srv/outlet23/manage.py "$@"
+' outlet23-manage "$@"

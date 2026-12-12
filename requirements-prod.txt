@@ -1,0 +1,4 @@
+# Paket tambahan untuk server (VPS Linux). Lokal di Windows cukup requirements.txt.
+-r requirements.txt
+gunicorn>=23,<28
+psycopg[binary]>=3.2,<4

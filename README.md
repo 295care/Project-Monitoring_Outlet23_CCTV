@@ -17,6 +17,11 @@ mulai tahap 2).
 | 3 | Impor inventaris asli ke SQLite, uji Tambah Site satu target, lalu sinkronisasi `file_sd` | impor CSV siap, sinkronisasi belum |
 | 4 | Live View ke web NVR (tombol sudah ada), pemutar video di aplikasi | tombol siap |
 
+## Memasang di VPS
+
+Ikuti [deploy/PANDUAN-VPS.md](deploy/PANDUAN-VPS.md): Ubuntu 24.04, PostgreSQL,
+Gunicorn, Nginx, dan HTTPS dipasang oleh satu skrip `deploy/install.sh`.
+
 ## Menjalankan secara lokal
 
 Butuh Python 3.11 atau lebih baru.
@@ -149,6 +154,8 @@ Lihat `.env.example` untuk daftar lengkap. Yang utama:
 | `DJANGO_DEBUG` | `0` | `1` untuk lokal |
 | `DJANGO_SECRET_KEY` | | wajib jika DEBUG mati |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | |
+| `DJANGO_SECURE_COOKIES` | `1` | `0` hanya sementara saat uji lewat `http://IP` tanpa HTTPS |
+| `DB_ENGINE` | `sqlite` | `postgresql` di VPS (lihat `POSTGRES_*` di `.env.example`) |
 | `STATUS_SOURCE` | `sample` | `sample` atau `prometheus` |
 | `PROMETHEUS_URL` | | mis. `http://127.0.0.1:9090` |
 | `PROMETHEUS_JOB_SELECTOR` | `job="blackbox"` | selector job blackbox web NVR |

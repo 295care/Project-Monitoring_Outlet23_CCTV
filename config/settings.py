@@ -93,12 +93,30 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": Path(env("SQLITE_PATH", str(BASE_DIR / "db.sqlite3"))),
+# DB_ENGINE=sqlite (bawaan, untuk lokal) atau postgresql (untuk VPS).
+DB_ENGINE = env("DB_ENGINE", "sqlite").lower()
+if DB_ENGINE in ("postgres", "postgresql"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("POSTGRES_DB", "outlet23"),
+            "USER": env("POSTGRES_USER", "outlet23"),
+            # Kosong = tanpa password lewat socket lokal (peer auth), dipakai skrip deploy.
+            "PASSWORD": env("POSTGRES_PASSWORD", ""),
+            "HOST": env("POSTGRES_HOST", ""),
+            "PORT": env("POSTGRES_PORT", ""),
+            "CONN_MAX_AGE": env_int("POSTGRES_CONN_MAX_AGE", 60),
+        }
     }
-}
+elif DB_ENGINE == "sqlite":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": Path(env("SQLITE_PATH", str(BASE_DIR / "db.sqlite3"))),
+        }
+    }
+else:
+    raise ImproperlyConfigured("DB_ENGINE harus 'sqlite' atau 'postgresql'.")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -125,8 +143,10 @@ LOGOUT_REDIRECT_URL = "login"
 # --- Keamanan saat tidak DEBUG (VPS di belakang HTTPS) ----------------------
 
 if not DEBUG:
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
+    # Cookie hanya lewat HTTPS. Matikan sementara (0) hanya saat uji lewat http://IP
+    # sebelum domain dan sertifikat siap, karena tanpa itu login tidak bisa.
+    SESSION_COOKIE_SECURE = env_bool("DJANGO_SECURE_COOKIES", True)
+    CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_REFERRER_POLICY = "same-origin"
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SSL_REDIRECT", True)

@@ -8,6 +8,12 @@
 #
 # Aman dijalankan ulang. File rahasia /etc/outlet23/outlet23.env hanya dibuat sekali
 # dan tidak pernah ditimpa; untuk mengganti domain, jalankan ulang dengan domain baru.
+#
+# Aman untuk server yang sudah dipakai (mis. VPS NOC dengan Prometheus):
+#  * tidak menghapus situs Nginx lain dan tidak menyalakan firewall yang sedang mati;
+#  * berhenti sebelum memasang apa pun jika port 80/443 dipakai selain Nginx,
+#    atau port aplikasi (bawaan 8001, ganti dengan OUTLET23_PORT=...) sudah terpakai;
+#  * di server yang sudah punya situs Nginx, domain wajib diisi.
 set -euo pipefail
 
 DOMAIN="${1:-}"
@@ -16,7 +22,7 @@ APP_DIR=/srv/outlet23
 APP_USER=outlet23
 ENV_DIR=/etc/outlet23
 ENV_FILE=$ENV_DIR/outlet23.env
-PORT=8001
+PORT="${OUTLET23_PORT:-}"
 
 say()  { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\n\033[1;33m!!  %s\033[0m\n' "$*"; }
@@ -27,13 +33,38 @@ die()  { printf '\n\033[1;31mGAGAL: %s\033[0m\n' "$*"; exit 1; }
 . /etc/os-release
 [ "${ID:-}" = "ubuntu" ] || warn "Skrip ini diuji untuk Ubuntu. OS terdeteksi: ${PRETTY_NAME:-tidak diketahui}."
 
+port_users() { ss -ltnpH "sport = :$1" 2>/dev/null; }
+
+say "0/9 Pemeriksaan awal (belum ada yang diubah)"
+NGINX_EXISTED=0; command -v nginx >/dev/null && NGINX_EXISTED=1
+OTHER_SITES="$(ls -1 /etc/nginx/sites-enabled 2>/dev/null | grep -vxE 'default|outlet23' || true)"
+for p in 80 443; do
+    USERS="$(port_users $p)"
+    if [ -n "$USERS" ] && ! echo "$USERS" | grep -q '"nginx"'; then
+        echo "$USERS"
+        die "Port $p sudah dipakai program lain (bukan Nginx). Kirim hasil deploy/cek-server.sh ke Claude agar disesuaikan."
+    fi
+done
+if [ -z "$PORT" ] && [ -f "$ENV_FILE" ]; then
+    PORT="$(sed -n 's/^OUTLET23_PORT=//p' "$ENV_FILE" | tail -n1)"
+fi
+PORT="${PORT:-8001}"
+if [ -n "$(port_users "$PORT")" ] && ! systemctl is-active --quiet outlet23; then
+    port_users "$PORT"
+    die "Port $PORT sudah dipakai. Jalankan ulang dengan port lain, contoh: OUTLET23_PORT=8011 bash $0 $DOMAIN $EMAIL"
+fi
+if [ -z "$DOMAIN" ] && { [ -n "$OTHER_SITES" ] || [ "$NGINX_EXISTED" = 1 ]; }; then
+    die "Server ini sudah memakai Nginx. Agar situs lain tidak terganggu, jalankan dengan domain: bash $0 cms.domainanda.com email@anda.com"
+fi
+echo "Aman untuk lanjut. Port aplikasi: $PORT"
+
 SERVER_IP="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 
-say "1/9 Memasang paket sistem (Python, PostgreSQL, Nginx, Certbot, firewall)"
+say "1/9 Memasang paket sistem (Python, PostgreSQL, Nginx, Certbot)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -y -q python3 python3-venv python3-pip postgresql nginx \
-    certbot python3-certbot-nginx ufw git curl dnsutils
+    certbot python3-certbot-nginx git curl dnsutils
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
     || die "Butuh Python 3.11 atau lebih baru. Pilih template Ubuntu 24.04 di hPanel."
 
@@ -66,7 +97,8 @@ else
     echo "File sudah ada, SECRET_KEY lama dipakai."
 fi
 # Bagian alamat selalu ditulis ulang sesuai domain/IP saat ini.
-sed -i '/^DJANGO_ALLOWED_HOSTS=/d;/^DJANGO_CSRF_TRUSTED_ORIGINS=/d;/^DJANGO_SSL_REDIRECT=/d;/^DJANGO_SECURE_COOKIES=/d' "$ENV_FILE"
+sed -i '/^DJANGO_ALLOWED_HOSTS=/d;/^OUTLET23_PORT=/d;/^DJANGO_CSRF_TRUSTED_ORIGINS=/d;/^DJANGO_SSL_REDIRECT=/d;/^DJANGO_SECURE_COOKIES=/d' "$ENV_FILE"
+echo "OUTLET23_PORT=$PORT" >> "$ENV_FILE"
 if [ -n "$DOMAIN" ]; then
     cat >> "$ENV_FILE" <<ENV
 DJANGO_ALLOWED_HOSTS=$DOMAIN,127.0.0.1,localhost
@@ -107,18 +139,22 @@ systemctl restart outlet23
 sleep 2
 systemctl is-active --quiet outlet23 || { journalctl -u outlet23 -n 40 --no-pager; die "Layanan outlet23 tidak mau jalan (lihat log di atas)."; }
 
-say "8/9 Mengatur Nginx dan firewall"
+say "8/9 Mengatur Nginx dan firewall (situs lain tidak diubah)"
 SERVER_NAME="${DOMAIN:-_}"
 sed "s/__SERVER_NAME__/$SERVER_NAME/; s/__PORT__/$PORT/" "$APP_DIR/deploy/nginx-outlet23.conf" \
     > /etc/nginx/sites-available/outlet23
 ln -sf /etc/nginx/sites-available/outlet23 /etc/nginx/sites-enabled/outlet23
-rm -f /etc/nginx/sites-enabled/default
-nginx -t
+# Halaman bawaan Nginx hanya dihapus jika Nginx baru dipasang oleh skrip ini (server kosong).
+if [ "$NGINX_EXISTED" = 0 ] && [ -z "$OTHER_SITES" ]; then rm -f /etc/nginx/sites-enabled/default; fi
+nginx -t || { rm -f /etc/nginx/sites-enabled/outlet23; die "Konfigurasi Nginx ditolak; situs outlet23 dilepas lagi agar situs lain aman."; }
 systemctl reload nginx
-ufw allow OpenSSH >/dev/null
-ufw allow 'Nginx Full' >/dev/null
-ufw --force enable >/dev/null
-ufw status | sed 's/^/    /'
+if ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ufw allow 'Nginx Full' >/dev/null
+    echo "Firewall aktif: port 80 dan 443 diizinkan."
+else
+    echo "Firewall ufw tidak aktif; dibiarkan seperti semula (tidak dinyalakan)."
+    echo "Pastikan port 80 dan 443 terbuka di firewall penyedia VPS."
+fi
 
 say "9/9 HTTPS (Let's Encrypt)"
 if [ -z "$DOMAIN" ]; then

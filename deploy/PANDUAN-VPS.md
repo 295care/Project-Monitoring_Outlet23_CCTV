@@ -7,6 +7,17 @@ Sebagian besar pekerjaan dilakukan otomatis oleh skrip `deploy/install.sh`.
 > **Jangan pernah** mengirim password root, SECRET_KEY, atau isi file
 > `/etc/outlet23/outlet23.env` ke chat, email, atau GitHub.
 
+## Server baru atau server yang sudah dipakai?
+
+Skrip ini bisa dipasang di VPS kosong **atau** di VPS yang sudah menjalankan
+layanan lain, misalnya VPS NOC dengan Prometheus. Di server yang sudah dipakai:
+
+* Situs Nginx lain tidak diubah atau dihapus, dan firewall yang mati tidak dinyalakan.
+* Skrip berhenti sebelum memasang apa pun jika port 80/443 dipakai program selain
+  Nginx, atau port aplikasi (bawaan `8001`) sudah terpakai.
+* Domain/subdomain wajib diisi.
+* Selalu jalankan `deploy/cek-server.sh` dulu (langkah 3b) dan kirim hasilnya ke Claude.
+
 ## Yang perlu disiapkan
 
 | Hal | Keterangan |
@@ -66,6 +77,19 @@ git clone -c core.sshCommand="ssh -i /root/.ssh/outlet23_deploy -o StrictHostKey
 
 Berhasil jika muncul `Receiving objects: 100%` dan tidak ada tulisan `Permission denied`.
 
+### Langkah 3b · Cek isi server (wajib untuk server yang sudah dipakai)
+
+```bash
+sh /srv/outlet23/deploy/cek-server.sh
+```
+
+Perintah ini hanya membaca: versi OS, RAM, port yang terpakai, layanan yang jalan,
+dan situs Nginx. Hasilnya tidak berisi password. Salin semua hasilnya dan kirim ke
+Claude sebelum lanjut ke langkah 4.
+
+Jika port `8001` sudah terpakai, jalankan langkah 4 dengan port lain, contoh:
+`OUTLET23_PORT=8011 bash /srv/outlet23/deploy/install.sh cms.domainanda.com email@anda.com`
+
 ## Langkah 4 · Jalankan skrip pemasangan
 
 Dengan domain (ganti dengan domain dan email Anda; email dipakai Let's Encrypt
@@ -75,7 +99,7 @@ untuk pemberitahuan sertifikat):
 bash /srv/outlet23/deploy/install.sh cms.domainanda.com email@anda.com
 ```
 
-Tanpa domain (uji dulu lewat IP):
+Tanpa domain (hanya untuk VPS kosong, uji dulu lewat IP):
 
 ```bash
 bash /srv/outlet23/deploy/install.sh
@@ -91,7 +115,7 @@ Yang dikerjakan:
 5. Memasang paket Python di `/srv/outlet23/.venv`.
 6. Membuat tabel database dan grup Viewer/Operator/Admin, mengumpulkan file statis.
 7. Menjalankan Gunicorn sebagai layanan `outlet23` (otomatis hidup lagi setelah VPS restart).
-8. Mengatur Nginx dan firewall (hanya port SSH, 80, 443 yang dibuka).
+8. Menambah situs Nginx untuk domain ini saja. Jika firewall ufw aktif, port 80/443 diizinkan; jika mati, dibiarkan mati.
 9. Memasang sertifikat HTTPS dan perpanjangan otomatis.
 
 Jika di akhir muncul **SELESAI**, lanjut ke langkah 5. Jika muncul tulisan

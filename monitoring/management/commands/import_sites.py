@@ -38,7 +38,7 @@ from monitoring.models import NvrRecord, Site, normalize_sn
 from monitoring.services import record_audit
 
 ALIASES = {
-    "router": ["router", "nama router", "no router", "nomor router", "no"],
+    "router": ["router", "nama router", "nama routerboard", "routerboard", "no router", "nomor router", "no"],
     "name": ["nama", "outlet", "nama outlet", "name", "site", "nama site"],
     "ip": ["ip", "ip nvr", "ip address", "alamat nvr"],
     "port": ["port", "port nvr"],

@@ -1,7 +1,11 @@
 from django import forms
 from django.core.exceptions import ValidationError
 
-from .models import CHANNEL_CHOICES, NvrRecord, Site, normalize_sn
+from datetime import datetime, timedelta
+
+from django.utils import timezone
+
+from .models import CHANNEL_CHOICES, Maintenance, NvrRecord, OfflineEvent, Site, normalize_sn
 
 
 class SiteForm(forms.ModelForm):
@@ -158,3 +162,45 @@ class UserAddForm(forms.Form):
         if get_user_model().objects.filter(username__iexact=un).exists():
             raise ValidationError(f"Username {un} sudah dipakai.")
         return un
+
+
+class MaintenanceForm(forms.Form):
+    """Catat maintenance. Bisa dikaitkan ke kejadian offline 14 hari terakhir di site ini."""
+
+    done_on = forms.DateField(label="Tanggal", widget=forms.DateInput(attrs={"type": "date", "class": "m"}, format="%Y-%m-%d"))
+    done_time = forms.TimeField(label="Jam", widget=forms.TimeInput(attrs={"type": "time", "class": "m"}, format="%H:%M"))
+    kind = forms.ChoiceField(label="Jenis maintenance", choices=Maintenance.KIND_CHOICES)
+    technician = forms.CharField(label="Teknisi", max_length=60, required=False,
+                                 widget=forms.TextInput(attrs={"placeholder": "Nama teknisi"}))
+    note = forms.CharField(label="Catatan", max_length=300, required=False,
+                           widget=forms.TextInput(attrs={"placeholder": "Contoh: ganti adaptor NVR"}))
+    offline_event = forms.TypedChoiceField(label="Kaitkan dengan kejadian offline", required=False,
+                                           coerce=int, empty_value=None)
+
+    def __init__(self, *args, site, **kwargs):
+        self.site = site
+        super().__init__(*args, **kwargs)
+        now = timezone.localtime()
+        self.fields["done_on"].initial = now.date()
+        self.fields["done_time"].initial = now.strftime("%H:%M")
+        events = OfflineEvent.objects.filter(site=site, started_at__gte=timezone.now() - timedelta(days=14))[:20]
+        choices = [("", "Tidak dikaitkan")]
+        for e in events:
+            start = timezone.localtime(e.started_at)
+            end = timezone.localtime(e.ended_at).strftime("%H.%M") if e.ended_at else "sekarang"
+            choices.append((e.pk, f"{start:%d-%m-%Y %H.%M} – {end}"))
+        self.fields["offline_event"].choices = choices
+        if len(choices) == 1:
+            self.fields["offline_event"].help_text = "Tidak ada kejadian offline 14 hari terakhir."
+
+    def clean(self):
+        data = super().clean()
+        d, t = data.get("done_on"), data.get("done_time")
+        if d and t:
+            when = datetime.combine(d, t, tzinfo=timezone.get_current_timezone())
+            if when > timezone.now() + timedelta(minutes=5):
+                self.add_error("done_on", "Waktu maintenance tidak boleh di masa depan.")
+            data["done_at"] = when
+        pk = data.get("offline_event")
+        data["event"] = OfflineEvent.objects.filter(pk=pk, site=self.site).first() if pk else None
+        return data

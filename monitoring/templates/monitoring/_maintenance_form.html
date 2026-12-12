@@ -1,0 +1,14 @@
+<form method="post" action="{% url 'site_maintenance' site.pk %}" class="f" novalidate style="margin-top:10px">
+  {% csrf_token %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <p class="help" style="margin:0">Catat pekerjaan teknisi di site ini. Muncul di menu History.</p>
+  <div class="row">
+    {% include "monitoring/_field.html" with field=maint_form.done_on %}
+    {% include "monitoring/_field.html" with field=maint_form.done_time %}
+  </div>
+  {% include "monitoring/_field.html" with field=maint_form.kind %}
+  {% include "monitoring/_field.html" with field=maint_form.technician %}
+  {% include "monitoring/_field.html" with field=maint_form.note %}
+  {% include "monitoring/_field.html" with field=maint_form.offline_event %}
+  <button class="btn primary" type="submit">Simpan maintenance</button>
+</form>

@@ -4,22 +4,23 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
+from . import history as hist
 from . import quality
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
-from .forms import CloseSiteForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
+from .forms import CloseSiteForm, MaintenanceForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
 from .models import REVIEW_DAY_CHOICES, AuditLog, NvrRecord, OfflineReason, Site, UserSecurity
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
 from .services import (close_site, dashboard_payload, inventory_findings, monitored_sites, note_history,
-                       record_audit, remove_offline_note, restore_site, save_offline_note, site_checks, swap_nvr,
+                       record_audit, record_maintenance, remove_offline_note, restore_site, save_offline_note, site_checks, swap_nvr,
                        target_findings)
 
 User = get_user_model()
@@ -162,8 +163,9 @@ def site_edit(request, pk):
     return render(request, "monitoring/site_form.html", _form_ctx(form, site, limited))
 
 
-def _detail_ctx(request, site, swap_form=None, close_form=None):
+def _detail_ctx(request, site, swap_form=None, close_form=None, maint_form=None):
     return {
+        "maint_form": maint_form or MaintenanceForm(site=site),
         "nav": "sites",
         "site": site,
         "history": site.nvr_history.select_related("recorded_by"),
@@ -193,6 +195,90 @@ def site_swap_nvr(request, pk):
         messages.success(request, f"Pergantian NVR {site} dicatat. SN aktif sekarang {d['sn']}.")
         return redirect("site_detail", pk=site.pk)
     return render(request, "monitoring/site_detail.html", _detail_ctx(request, site, swap_form=form), status=400)
+
+
+@require_POST
+@operator_required
+def site_maintenance(request, pk):
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    form = MaintenanceForm(request.POST, site=site)
+    if form.is_valid():
+        d = form.cleaned_data
+        with transaction.atomic():
+            record_maintenance(site, request.user, d["done_at"], d["kind"], d["technician"], d["note"], d["event"])
+        messages.success(request, f"Maintenance {site} dicatat.")
+        nxt = request.POST.get("next", "")
+        if nxt.startswith("/history/"):
+            return redirect(nxt)
+        return redirect("site_detail", pk=site.pk)
+    return render(request, "monitoring/site_detail.html", _detail_ctx(request, site, maint_form=form), status=400)
+
+
+# --- History ------------------------------------------------------------------------
+
+
+def _period(request):
+    today = timezone.localdate()
+    return hist.Period.parse(request.GET.get("p", "bulan"), request.GET.get("d", ""), today), today
+
+
+def _csv_response(name):
+    resp = HttpResponse(content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{name}"'
+    resp.write("\ufeff")  # BOM supaya Excel membaca UTF-8
+    return resp
+
+
+@viewer_required
+def history(request):
+    period, today = _period(request)
+    now = timezone.now()
+    q = request.GET.get("q", "").strip()
+    sort = request.GET.get("urut", "offline")
+    sort = sort if sort in hist.SORTS else "offline"
+    data = hist.summarize(period, now, q)
+    rows = sorted(data["rows"], key=hist.SORTS[sort])
+    if request.GET.get("csv") == "1":
+        resp = _csv_response(f"history-{period.kind}-{period.start.isoformat()}.csv")
+        hist.write_summary_csv(resp, period, rows)
+        return resp
+    peak = max([r.count for r in rows] + [1])
+    mpeak = max([r.maint for r in rows] + [1])
+    for r in rows:
+        r.bar = round(100 * r.count / peak)
+        r.mbar = round(100 * r.maint / mpeak)
+    return render(request, "monitoring/history.html", {
+        "nav": "history", "period": period, "kinds": hist.KINDS, "today": today,
+        "running": period.is_running(today), "future": period.is_future(today),
+        "rows": rows, "q": q, "sort": sort, "d": data, "recorder": hist.recorder_state(now),
+        "next_disabled": period.next.is_future(today),
+    })
+
+
+@viewer_required
+def history_site(request, pk):
+    site = get_object_or_404(Site, pk=pk)
+    period, today = _period(request)
+    now = timezone.now()
+    data = hist.site_detail(site, period, now)
+    if request.GET.get("csv") == "1":
+        resp = _csv_response(f"history-{site.site_id}-{period.kind}-{period.start.isoformat()}.csv")
+        hist.write_detail_csv(resp, site, period, data["timeline"])
+        return resp
+    show = request.GET.get("tampil", "semua")
+    timeline = data["timeline"]
+    if show == "offline":
+        timeline = [t for t in timeline if t["type"] == "offline"]
+    elif show == "maintenance":
+        timeline = [t for t in timeline if t["type"] != "offline"]
+    snap = st.get_snapshot(monitored_sites()) if not site.is_archived else None
+    current = snap.statuses.get(site.pk) if snap else None
+    return render(request, "monitoring/history_site.html", {
+        "nav": "history", "site": site, "period": period, "kinds": hist.KINDS,
+        "running": period.is_running(today), "d": data, "timeline": timeline, "show": show,
+        "current": current, "next_disabled": period.next.is_future(today),
+        "maint_form": MaintenanceForm(site=site) if not site.is_archived else None,
+    })
 
 
 @require_POST

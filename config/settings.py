@@ -172,6 +172,12 @@ if STATUS_SOURCE == "prometheus" and not PROMETHEUS["URL"]:
 # Simulasi koneksi Prometheus putus pada data contoh (untuk uji tampilan).
 SAMPLE_PROMETHEUS_DOWN = env_bool("SAMPLE_PROMETHEUS_DOWN", False)
 
+# --- Menu History ---------------------------------------------------------------
+# catat_offline pertama kali membaca mundur sejauh ini (sesuaikan dengan retensi Prometheus).
+HISTORY_BACKFILL_DAYS = env_int("HISTORY_BACKFILL_DAYS", 15)
+# Peringatan di halaman History jika catat_offline tidak berhasil jalan selama ini.
+HISTORY_STALE_MINUTES = env_int("HISTORY_STALE_MINUTES", 30)
+
 # --- Aturan dashboard ---------------------------------------------------------
 
 DASHBOARD_REFRESH_SECONDS = env_int("DASHBOARD_REFRESH_SECONDS", 30)

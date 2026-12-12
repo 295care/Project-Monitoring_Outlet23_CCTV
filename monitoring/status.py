@@ -123,6 +123,50 @@ class SampleSource:
             snap.recoveries.append(Recovery(site.pk, recovered, started if started >= midnight else None))
         return snap
 
+    # --- Riwayat contoh untuk menu History ---------------------------------
+
+    step = 300  # detik antar sampel contoh
+
+    def _sample_outages(self, site, day_start):
+        """Gangguan contoh deterministik untuk satu site pada satu hari (WIB)."""
+        import random
+
+        rnd = random.Random(f"{site.site_id}-{day_start:%Y%m%d}")
+        r = site.router_number
+        weight = 0.3 if r % 9 == 4 else 0.12 if r % 5 == 1 else 0.03
+        out = []
+        for _ in range(2):
+            if rnd.random() < weight:
+                start = day_start + timedelta(minutes=rnd.randrange(0, 24 * 60))
+                out.append((start, start + timedelta(minutes=rnd.choice([10, 15, 20, 35, 50, 80, 140, 260]))))
+        return out
+
+    def probe_points(self, sites, start, end):
+        """{site.pk: [(waktu, 1/0), ...]} seperti hasil query_range probe_success."""
+        snap = self.snapshot(sites, now=end)
+        out = {}
+        for site in sites:
+            if not site.is_active or snap.statuses[site.pk].status == UNKNOWN:
+                continue
+            down = []
+            day = local_midnight(start) - timedelta(days=1)
+            while day <= end:
+                down += self._sample_outages(site, day)
+                day = local_midnight(day + timedelta(hours=26))
+            st = snap.statuses[site.pk]
+            if st.status == OFFLINE and st.since:
+                down.append((st.since, end + timedelta(seconds=1)))
+            # Gangguan contoh tidak boleh menimpa status online saat ini.
+            elif down:
+                cutoff = end - timedelta(minutes=15)
+                down = [(a, min(b, cutoff)) for a, b in down if a < cutoff]
+            pts, t = [], start
+            while t <= end:
+                pts.append((t, 0 if any(a <= t < b for a, b in down) else 1))
+                t += timedelta(seconds=self.step)
+            out[site.pk] = pts
+        return out
+
 
 # ---------------------------------------------------------------------------
 # Prometheus (baca-saja)
@@ -366,6 +410,35 @@ class PrometheusSource:
         snap.recoveries = history.recoveries
         snap.targets = self._target_summary(success, matcher, sites)
         return snap
+
+    @property
+    def step(self):
+        return max(15, self.cfg["SCRAPE_INTERVAL"])
+
+    def probe_points(self, sites, start, end):
+        """
+        {site.pk: [(waktu, 1/0), ...]} dari probe_success. Jendela panjang dibaca
+        per potongan supaya tidak melewati batas 11.000 titik per seri Prometheus.
+        """
+        sel = self.cfg["JOB_SELECTOR"]
+        matcher = SiteMatcher(sites, self.cfg["SITE_ID_LABEL"], self.cfg.get("ROUTER_LABEL", ""))
+        step = self.step
+        chunk = timedelta(seconds=step * 10000)
+        merged = {}
+        t = start
+        while t <= end:
+            stop = min(end, t + chunk)
+            for series in self.client.query_range(f"probe_success{{{sel}}}", t, stop, step):
+                site = matcher.match(series["metric"])
+                if site is None:
+                    continue
+                bucket = merged.setdefault(site.pk, {})
+                for ts, val in series["values"]:
+                    # Lebih dari satu seri untuk site yang sama: anggap down hanya jika semuanya 0.
+                    up = 0 if val == "0" else 1
+                    bucket[float(ts)] = max(bucket.get(float(ts), 0), up)
+            t = stop + timedelta(seconds=step)
+        return {pk: [(_ts(ts), v) for ts, v in sorted(b.items())] for pk, b in merged.items()}
 
     def _target_summary(self, success, matcher, sites):
         group_label = self.cfg.get("GROUP_LABEL", "")

@@ -2,16 +2,21 @@
   "use strict";
   var N = window.NOC, el = N.el;
   var $ = function (id) { return document.getElementById(id); };
-  var data = null;
+  var data = null, prevOff = null;
+  function setNum(id, v) {
+    var n = $(id), t = String(v);
+    if (n.textContent !== t && n.textContent !== "–") { n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
+    n.textContent = t;
+  }
 
   function render(ok, err) {
     if (!data) return;
     var c = data.counts, th = data.thresholds;
-    $("n-offline").textContent = c.offline;
-    $("n-online").textContent = c.online;
-    $("n-total").textContent = c.total;
+    setNum("n-offline", c.offline);
+    setNum("n-online", c.online);
+    setNum("n-total", c.total);
     $("pct").textContent = String(c.online_pct).replace(".", ",");
-    $("n-unknown").textContent = c.unknown;
+    setNum("n-unknown", c.unknown);
     $("hdr").classList.toggle("alarm", c.offline > 0);
 
     var off = data.sites.filter(function (s) { return s.status === "offline"; }).sort(function (a, b) {
@@ -19,8 +24,10 @@
       return bm - am || a.router - b.router;
     });
     var tbody = $("rows");
+    var nowOff = {};
     tbody.replaceChildren.apply(tbody, off.map(function (s) {
-      return el("tr", null, [
+      nowOff[s.pk] = true;
+      return el("tr", prevOff && !prevOff[s.pk] ? { cls: "chg" } : null, [
         el("th", { scope: "row", text: s.name }),
         el("td", { cls: "m", text: String(s.router) }),
         el("td", { cls: "m" + (s.sn ? "" : " faint"), style: "font-size:20px", text: s.sn || "belum diisi" }),
@@ -28,6 +35,7 @@
         el("td", { cls: "m " + N.durClass(s.duration_min, th), text: N.durText(s.duration_min) })
       ]);
     }));
+    prevOff = nowOff;
     $("wall-table").hidden = off.length === 0;
     $("calm").hidden = off.length > 0;
     $("recovered-line").textContent = data.recovered.length

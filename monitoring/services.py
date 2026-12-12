@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from . import quality
 from . import status as st
-from .models import AuditLog, NvrRecord, OfflineNote, OfflineReason, Site
+from .models import AuditLog, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
@@ -351,3 +351,14 @@ def target_findings(snap, limit=10):
         out.append(f"{t.sites_without_target} site aktif di inventaris tidak punya target di Prometheus "
                    "(tampil Belum terverifikasi).")
     return out
+
+
+def record_maintenance(site, user, done_at, kind, technician="", note="", event=None):
+    m = Maintenance.objects.create(site=site, done_at=done_at, kind=kind, technician=technician.strip(),
+                                   note=note.strip(), offline_event=event, recorded_by=user)
+    local = timezone.localtime(done_at)
+    record_audit(user, "maintenance", site,
+                 f"Maintenance {site}: {m.get_kind_display()} {local:%d-%m-%Y %H.%M}"
+                 + (f" · {m.technician}" if m.technician else "") + (f" · {m.note}" if m.note else ""),
+                 {"kind": kind, "done_at": done_at.isoformat(), "event": event.pk if event else None})
+    return m

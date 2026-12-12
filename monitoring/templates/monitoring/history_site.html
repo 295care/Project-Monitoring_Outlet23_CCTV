@@ -1,0 +1,77 @@
+{% extends "monitoring/base.html" %}
+{% block title %}History {{ site.name }}{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <p class="small" style="margin:0 0 6px"><a href="{% url 'history' %}?p={{ period.kind }}&d={{ period.start.isoformat }}">← History</a></p>
+    <h1>{{ site.name|default:"(tanpa nama)" }} <span class="m muted" style="font-size:16px">R{{ site.router_number }} · {{ site.site_id }}</span></h1>
+    <p class="sub">NVR SN <span class="m">{{ site.nvr_sn|default:"—" }}</span> · {{ site.channel_capacity|default_if_none:"—" }} ch · {{ site.camera_count|default_if_none:"—" }} kamera ·
+      {% if site.is_archived %}<span class="st-ina">DITUTUP PERMANEN</span>
+      {% elif current %}status sekarang {% if current.status == "online" %}<span class="st-on">ONLINE</span>{% elif current.status == "offline" %}<span class="st-off">OFFLINE</span>{% elif current.status == "inactive" %}<span class="st-ina">NONAKTIF</span>{% else %}<span class="st-unk">BELUM TERVERIFIKASI</span>{% endif %}{% endif %}</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    {% if user_is_operator and maint_form %}<a class="btn primary" href="#catat-maintenance" onclick="document.getElementById('catat-maintenance').open=true">+ Catat maintenance</a>{% endif %}
+    <a class="btn" href="?p={{ period.kind }}&d={{ period.start.isoformat }}&csv=1">⬇ Export CSV</a>
+  </div>
+</div>
+
+{% include "monitoring/_period_bar.html" %}
+
+<div class="cards">
+  <div class="card"><span class="lbl">OFFLINE</span><span class="num m{% if d.count >= 5 %} crit{% endif %}">{{ d.count }}×</span>
+    <span class="note">{{ period.prev_label }} {{ d.prev_count }}×{% if d.count > d.prev_count %} · naik{% elif d.count < d.prev_count %} · turun{% endif %}</span></div>
+  <div class="card"><span class="lbl">TOTAL DURASI OFFLINE</span><span class="num m">{{ d.total_duration }}</span>
+    <span class="note">{% if d.longest %}terlama {{ d.longest_label }} ({{ d.longest.started_at|date:"j M" }}){% else %}tidak ada gangguan{% endif %}</span></div>
+  <div class="card"><span class="lbl">KETERSEDIAAN</span><span class="num m on">{% if d.availability is not None %}{{ d.availability|floatformat:1 }}%{% else %}—{% endif %}</span>
+    <span class="note">dari waktu periode{% if running %} sampai sekarang{% endif %}</span></div>
+  <div class="card"><span class="lbl">MAINTENANCE</span><span class="num m maint-num">{{ d.maint_total }}</span>
+    <span class="note">{% if d.last_maint %}terakhir {{ d.last_maint.at|date:"j M" }}{% if d.last_maint.technician %} · {{ d.last_maint.technician }}{% endif %}{% else %}belum ada di periode ini{% endif %}</span></div>
+</div>
+
+<div class="box">
+  <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <h2 class="panel-title">Offline per {% if period.kind == "hari" %}jam{% else %}hari{% endif %} · {{ period.label }}</h2>
+    <span class="legend"><span><i class="sw" style="background:var(--red-hi)"></i>jumlah offline</span><span><i class="sw" style="background:#4a1a20"></i>lama offline ({% if period.kind == "hari" %}% jam{% else %}% hari{% endif %})</span><span><i class="sw" style="background:#7fa8ff;border-radius:50%"></i>ada maintenance</span></span>
+  </div>
+  <div class="chart" role="img" aria-label="Grafik jumlah offline">
+    {% for b in d.bars %}<div class="col{% if b.future %} future{% endif %}" title="{{ b.label }}: {{ b.count }}× offline{% if b.duration %}, {{ b.duration }}{% endif %}{% if b.maint %}, ada maintenance{% endif %}">
+      {% if b.maint %}<i class="dot"></i>{% endif %}{% if b.down_pct %}<span class="down" style="height:{{ b.down_pct }}%"></span>{% endif %}<span class="b{% if not b.count %} z{% endif %}" style="height:{% if b.count %}{{ b.pct }}%{% else %}2px{% endif %}"></span></div>{% endfor %}
+  </div>
+  <div class="xlab">{% for b in d.bars %}<span>{% if period.kind == "bulan" %}{% if forloop.first or forloop.counter|divisibleby:5 %}{{ b.label }}{% endif %}{% elif period.kind == "hari" %}{% if forloop.counter0|divisibleby:3 %}{{ b.label }}{% endif %}{% else %}{{ b.label }}{% endif %}</span>{% endfor %}</div>
+</div>
+
+<div class="toolbar">
+  <h2 class="panel-title">Riwayat kejadian</h2>
+  <div class="seg" style="margin-left:auto" role="group" aria-label="Tampilkan">
+    <a href="?p={{ period.kind }}&d={{ period.start.isoformat }}" class="{% if show == 'semua' %}on{% endif %}">Semua</a>
+    <a href="?p={{ period.kind }}&d={{ period.start.isoformat }}&tampil=offline" class="{% if show == 'offline' %}on{% endif %}">Offline</a>
+    <a href="?p={{ period.kind }}&d={{ period.start.isoformat }}&tampil=maintenance" class="{% if show == 'maintenance' %}on{% endif %}">Maintenance</a>
+  </div>
+</div>
+<div class="tablewrap">
+  <table class="t">
+    <thead><tr><th scope="col">Tanggal</th><th scope="col">Jam</th><th scope="col">Jenis</th><th scope="col">Durasi</th><th scope="col">Keterangan</th><th scope="col">Oleh</th></tr></thead>
+    <tbody>
+    {% for t in timeline %}
+      <tr>
+        <td class="m small">{{ t.at|date:"j M Y" }}</td>
+        <td class="m small">{% if t.type == "offline" %}{% if t.start_unknown %}sebelum {% endif %}{{ t.at|date:"H.i" }} – {% if t.end %}{% if t.end|date:"Ymd" != t.at|date:"Ymd" %}{{ t.end|date:"j M" }} {% endif %}{{ t.end|date:"H.i" }}{% else %}sekarang{% endif %}{% else %}{{ t.at|date:"H.i" }}{% endif %}</td>
+        <td><span class="tag {% if t.type == 'offline' %}off{% elif t.type == 'nvr' %}nvr{% else %}mt{% endif %}">{{ t.kind_label }}</span></td>
+        <td class="m small{% if t.ongoing %} crit{% endif %}">{{ t.duration|default:"—" }}</td>
+        <td class="small">{{ t.note|default:"—" }}</td>
+        <td class="small muted">{{ t.by|default:"—" }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="6" class="empty">Tidak ada kejadian di periode ini.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if user_is_operator and maint_form %}
+<details class="box" id="catat-maintenance"{% if maint_form.errors %} open{% endif %}>
+  <summary class="panel-title" style="cursor:pointer">Catat maintenance</summary>
+  {% include "monitoring/_maintenance_form.html" with next_url=request.get_full_path %}
+</details>
+{% endif %}
+{% endblock %}

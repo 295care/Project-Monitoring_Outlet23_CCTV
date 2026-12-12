@@ -11,7 +11,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from monitoring.models import AuditLog, NvrRecord, OfflineNote, OfflineReason, Site
+from monitoring.models import AuditLog, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 from monitoring.roles import ADMIN, OPERATOR, VIEWER
 
 NAMES = [
@@ -74,6 +74,17 @@ class Command(BaseCommand):
             if reason:
                 OfflineNote.objects.create(site=site, reason=reason, note=text, review_on=today + timedelta(days=days),
                                            created_at=timezone.now() - timedelta(hours=3))
+        # Contoh catatan maintenance (menu History).
+        jobs = [("perbaikan", "Ganti adaptor NVR, kabel LAN dirapikan", "Rudi"),
+                ("cek_rutin", "Cek HDD, rekaman 14 hari OK", "Agus"),
+                ("kamera", "Tambah 1 kamera area kasir", "Rudi"),
+                ("jaringan", "Ganti konektor RJ45 di router", "Dedi"),
+                ("ganti_hdd", "HDD 1 TB diganti 2 TB", "Agus")]
+        now = timezone.now()
+        for n, site in enumerate(Site.objects.filter(is_active=True).order_by("router_number")[::4]):
+            kind, note, tech = jobs[n % len(jobs)]
+            Maintenance.objects.create(site=site, kind=kind, note=note, technician=tech,
+                                       done_at=now - timedelta(days=(n * 3) % 20, hours=n % 7 + 1))
         # Anggap site contoh sudah lama terdaftar supaya tidak tampil sebagai site baru.
         Site.objects.update(created_at=timezone.now() - timedelta(days=30))
         self.stdout.write(self.style.SUCCESS(f"{len(NAMES)} site contoh dibuat."))

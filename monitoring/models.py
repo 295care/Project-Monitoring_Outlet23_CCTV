@@ -119,6 +119,7 @@ class Site(models.Model):
             self.source == "import"
             or self.nvr_history.exclude(reason="awal").exists()
             or self.offline_notes.exists()
+            or self.maintenance.exists()
         )
 
     @property
@@ -276,6 +277,7 @@ class AuditLog(models.Model):
         ("delete", "Hapus permanen"),
         ("note", "Catatan offline"),
         ("reason", "Alasan offline"),
+        ("maintenance", "Maintenance"),
         ("user", "Pengguna"),
     ]
 
@@ -359,6 +361,80 @@ class OfflineNote(models.Model):
     def is_expired(self, today=None):
         today = today or timezone.localdate()
         return self.review_on < today
+
+
+class OfflineEvent(models.Model):
+    """
+    Satu kejadian offline: site turun lalu pulih. Direkam perintah catat_offline
+    dari riwayat probe Prometheus (kedipan satu sampel diabaikan).
+    """
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="offline_events")
+    started_at = models.DateTimeField("Mulai offline", db_index=True)
+    ended_at = models.DateTimeField("Pulih", null=True, blank=True)
+    # True jika gangguan sudah berlangsung sebelum data tertua yang bisa dibaca.
+    start_unknown = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["site", "started_at"], name="unique_offline_event_start"),
+        ]
+
+    def __str__(self):
+        return f"{self.site} · {self.started_at:%Y-%m-%d %H:%M}"
+
+    def duration(self, now=None):
+        return (self.ended_at or now or timezone.now()) - self.started_at
+
+
+class Maintenance(models.Model):
+    """Catatan pekerjaan maintenance di sebuah site."""
+
+    KIND_CHOICES = [
+        ("perbaikan", "Perbaikan"),
+        ("cek_rutin", "Cek rutin"),
+        ("ganti_hdd", "Ganti HDD"),
+        ("kamera", "Ganti/tambah kamera"),
+        ("jaringan", "Kabel/jaringan"),
+        ("lainnya", "Lainnya"),
+    ]
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="maintenance")
+    done_at = models.DateTimeField("Waktu maintenance", default=timezone.now, db_index=True)
+    kind = models.CharField("Jenis maintenance", max_length=20, choices=KIND_CHOICES, default="perbaikan")
+    technician = models.CharField("Teknisi", max_length=60, blank=True)
+    note = models.CharField("Catatan", max_length=300, blank=True)
+    offline_event = models.ForeignKey(
+        OfflineEvent, null=True, blank=True, on_delete=models.SET_NULL, related_name="maintenance",
+        verbose_name="Terkait kejadian offline",
+    )
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-done_at", "-id"]
+
+    def __str__(self):
+        return f"{self.site} · {self.get_kind_display()} {self.done_at:%Y-%m-%d}"
+
+
+class RecorderRun(models.Model):
+    """Jejak setiap kali catat_offline berjalan, untuk jendela baca berikutnya dan info di halaman History."""
+
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    source = models.CharField(max_length=20)
+    window_start = models.DateTimeField()
+    ok = models.BooleanField(default=True)
+    created = models.PositiveIntegerField(default=0)
+    closed = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-at", "-id"]
 
 
 class UserSecurity(models.Model):

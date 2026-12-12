@@ -68,6 +68,11 @@
   </section>
   <aside>
     {% if not site.is_archived %}
+    <div class="box" id="maintenance">
+      <h2 class="panel-title">Catat maintenance</h2>
+      {% include "monitoring/_maintenance_form.html" %}
+      <p class="tiny" style="margin:8px 0 0"><a href="{% url 'history_site' site.pk %}">Lihat History site ini →</a></p>
+    </div>
     <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f box" novalidate id="ganti-nvr">
       {% csrf_token %}
       <h2 class="panel-title">Catat pergantian NVR</h2>

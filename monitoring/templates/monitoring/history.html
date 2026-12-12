@@ -1,0 +1,102 @@
+{% extends "monitoring/base.html" %}
+{% block title %}History site{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <h1>History site</h1>
+    <p class="sub">Riwayat offline dan maintenance per site. Kejadian offline direkam otomatis dari Prometheus; kedipan satu sampel tidak dihitung.</p>
+  </div>
+  <a class="btn" href="?p={{ period.kind }}&d={{ period.start.isoformat }}&csv=1{% if q %}&q={{ q|urlencode }}{% endif %}&urut={{ sort }}">⬇ Export CSV</a>
+</div>
+
+{% if recorder.stale %}
+<div class="msgs"><li class="error" role="status" style="list-style:none">
+  {% if recorder.last_ok %}Perekam offline terakhir berhasil {{ recorder.last_ok.at|date:"d M Y H.i" }}. Data offline setelah itu belum masuk.{% else %}Perekam offline belum pernah dijalankan, jadi data offline masih kosong.{% endif %}
+  {% if recorder.last and not recorder.last.ok %} Error terakhir: {{ recorder.last.error }}.{% endif %}
+  Jalankan <span class="m">python manage.py catat_offline</span> dan jadwalkan lewat cron tiap 5 menit.
+</li></div>
+{% endif %}
+
+{% include "monitoring/_period_bar.html" %}
+
+<div class="cards">
+  <div class="card off{% if d.total_count %} hot{% endif %}">
+    <span class="lbl">KEJADIAN OFFLINE</span><span class="num m">{{ d.total_count }}</span>
+    <span class="note">di {{ d.sites_with_offline }} dari {{ d.site_total }} site · {{ period.prev_label }} {{ d.prev_count }}</span>
+  </div>
+  <div class="card"><span class="lbl">TOTAL DURASI OFFLINE</span><span class="num m">{{ d.total_duration }}</span>
+    <span class="note">rata-rata {{ d.avg_duration }} per kejadian</span></div>
+  <div class="card"><span class="lbl">MAINTENANCE</span><span class="num m maint-num">{{ d.maint_total }}</span>
+    <span class="note">{% for label, n in d.maint_kinds %}{{ n }} {{ label|lower }}{% if not forloop.last %} · {% endif %}{% empty %}belum ada catatan{% endfor %}</span></div>
+  <div class="card"><span class="lbl">SITE TANPA GANGGUAN</span><span class="num on m">{{ d.clean_sites }}</span>
+    <span class="note">tidak pernah offline {% if period.kind == "hari" %}hari ini{% elif period.kind == "minggu" %}minggu ini{% else %}bulan ini{% endif %}</span></div>
+</div>
+
+<div class="cols">
+  <section aria-labelledby="tbl">
+    <h2 id="tbl" class="sr-only">Per site</h2>
+    <form method="get" class="toolbar">
+      <input type="hidden" name="p" value="{{ period.kind }}"><input type="hidden" name="d" value="{{ period.start.isoformat }}">
+      <div class="search" style="max-width:360px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input type="search" name="q" value="{{ q }}" placeholder="Cari outlet, ID site, atau router" aria-label="Cari outlet, ID site, atau router">
+      </div>
+      <div class="filters">
+        <label class="sr-only" for="urut">Urutkan</label>
+        <select id="urut" name="urut" onchange="this.form.submit()">
+          <option value="offline"{% if sort == "offline" %} selected{% endif %}>Urut: paling sering offline</option>
+          <option value="durasi"{% if sort == "durasi" %} selected{% endif %}>Urut: paling lama offline</option>
+          <option value="maintenance"{% if sort == "maintenance" %} selected{% endif %}>Urut: paling banyak maintenance</option>
+          <option value="router"{% if sort == "router" %} selected{% endif %}>Urut: nomor router</option>
+        </select>
+      </div>
+    </form>
+    <div class="tablewrap">
+      <table class="t">
+        <thead><tr>
+          <th scope="col">ID site</th><th scope="col">Outlet</th><th scope="col">Router</th><th scope="col">Offline</th>
+          <th scope="col">Total durasi</th><th scope="col">Maintenance</th><th scope="col">Terakhir offline</th>
+        </tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td class="m small">{{ r.site.site_id }}</td>
+            <th scope="row"><a href="{% url 'history_site' r.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}">{{ r.site.name|default:"(tanpa nama)" }}</a>
+              {% if r.site.is_archived %}<span class="st-ina">ARSIP</span>{% elif not r.site.is_active %}<span class="st-ina">NONAKTIF</span>{% endif %}
+              {% if r.ongoing %}<span class="st-off">OFFLINE</span>{% endif %}</th>
+            <td class="m">{{ r.site.router_number }}</td>
+            <td class="nowrap">{% if r.count %}<span class="hbar" style="width:{{ r.bar }}px"></span>{% endif %}<span class="m{% if r.count >= 5 %} crit{% elif not r.count %} faint{% endif %}">{{ r.count }}×</span></td>
+            <td class="m small{% if not r.count and not r.duration %} faint{% endif %}">{{ r.duration_label }}</td>
+            <td class="nowrap">{% if r.maint %}<span class="hbar mt" style="width:{{ r.mbar }}px"></span>{% endif %}<span class="m{% if not r.maint %} faint{% endif %}">{{ r.maint }}</span></td>
+            <td class="small muted m">{{ r.last_offline|date:"j M H.i"|default:"—" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="empty">Tidak ada site yang cocok.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="tiny muted" style="margin:0">{{ rows|length }} site · klik nama outlet untuk detail. Offline dihitung dari awal gangguan di periode ini; durasi termasuk gangguan yang terbawa dari periode sebelumnya.</p>
+  </section>
+
+  <aside>
+    <div class="box"><h2 class="panel-title">Paling sering offline</h2>
+      <ol class="list rank">
+      {% for r in d.top_count %}<li><span class="n m">{{ forloop.counter }}</span><a href="{% url 'history_site' r.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}">{{ r.site.name }}</a><b class="m{% if r.count >= 5 %} crit{% endif %}">{{ r.count }}×</b></li>
+      {% empty %}<li class="muted" style="display:block">Tidak ada kejadian offline.</li>{% endfor %}
+      </ol></div>
+    <div class="box"><h2 class="panel-title">Paling lama offline</h2>
+      <ol class="list rank">
+      {% for r in d.top_duration %}<li><span class="n m">{{ forloop.counter }}</span><a href="{% url 'history_site' r.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}">{{ r.site.name }}</a><b class="m">{{ r.duration_label }}</b></li>
+      {% empty %}<li class="muted" style="display:block">Tidak ada kejadian offline.</li>{% endfor %}
+      </ol></div>
+    <div class="box"><h2 class="panel-title">Maintenance terbaru</h2>
+      <ul class="list">
+      {% for m in d.recent_maint %}<li><a href="{% url 'history_site' m.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}">{{ m.site.name }}</a><span class="small muted m">{{ m.at|date:"j M" }}</span>
+        <span class="full"><span class="tag {% if m.kind == 'nvr' %}nvr{% else %}mt{% endif %}">{{ m.kind_label }}</span> {{ m.note|default:"" }}{% if m.technician %} · {{ m.technician }}{% endif %}</span></li>
+      {% empty %}<li class="muted" style="display:block">Belum ada maintenance di periode ini.</li>{% endfor %}
+      </ul></div>
+    <p class="tiny muted" style="margin:0">{% if recorder.last_ok %}Offline terakhir direkam {{ recorder.last_ok.at|date:"d M H.i" }} ({{ recorder.last_ok.source }}).{% endif %}</p>
+  </aside>
+</div>
+{% endblock %}

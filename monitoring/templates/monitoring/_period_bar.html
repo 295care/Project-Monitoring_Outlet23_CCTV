@@ -1,0 +1,17 @@
+<div class="hist-hdr">
+  <div class="seg" role="group" aria-label="Periode">
+    {% for k, label in kinds.items %}<a href="?p={{ k }}&d={{ period.start.isoformat }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&urut={{ sort }}{% endif %}" class="{% if period.kind == k %}on{% endif %}" {% if period.kind == k %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </div>
+  <div class="datebox">
+    <a class="btn" href="?p={{ period.kind }}&d={{ period.prev.start.isoformat }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&urut={{ sort }}{% endif %}" aria-label="Periode sebelumnya">‹</a>
+    <form method="get" class="cur">
+      <input type="hidden" name="p" value="{{ period.kind }}">{% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}{% if sort %}<input type="hidden" name="urut" value="{{ sort }}">{% endif %}
+      <label class="sr-only" for="pick-date">Pilih tanggal</label>
+      <span>{{ period.label }}</span>
+      <input id="pick-date" type="date" name="d" value="{{ period.start.isoformat }}" onchange="this.form.submit()" title="Pilih tanggal">
+    </form>
+    {% if next_disabled %}<span class="btn" aria-disabled="true" style="opacity:.4">›</span>{% else %}<a class="btn" href="?p={{ period.kind }}&d={{ period.next.start.isoformat }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&urut={{ sort }}{% endif %}" aria-label="Periode berikutnya">›</a>{% endif %}
+  </div>
+  {% if running %}<span class="muted small">berjalan</span>{% endif %}
+  {% if period.kind != "hari" or not running %}<a class="small" href="?p={{ period.kind }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&urut={{ sort }}{% endif %}">ke hari ini</a>{% endif %}
+</div>

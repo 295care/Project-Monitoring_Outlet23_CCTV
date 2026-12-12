@@ -82,6 +82,8 @@ DJANGO_DEBUG=1 python manage.py test
 | `/sites/` | Kelola Site: tab Aktif dan Arsip, temuan yang perlu dicek, audit log | Operator, Admin |
 | `/sites/tambah/` | Formulir Tambah Site | Admin |
 | `/sites/<id>/` | Detail NVR, riwayat SN, riwayat catatan offline, Ganti NVR, Tutup permanen (Admin) | Operator, Admin |
+| `/history/` | History site: jumlah dan durasi offline per site, jumlah maintenance, per hari/minggu/bulan, site paling sering dan paling lama offline, Export CSV | Semua |
+| `/history/<id>/` | History satu site: grafik offline per jam/hari, daftar kejadian offline dan maintenance, Catat maintenance (Operator, Admin) | Semua |
 | `/pengaturan/` | Alasan offline: tambah, ubah nama, urutan, dikecualikan, lama tinjau | Admin |
 | `/pengaturan/pengguna/` | Pengguna: role, reset password, buka kunci, nonaktifkan | Admin |
 | `/ganti-password/` | Ganti password sendiri | Semua |
@@ -157,7 +159,67 @@ Lihat `.env.example` untuk daftar lengkap. Yang utama:
 | `PROMETHEUS_ROUTER_LABEL` | | label nomor router, cadangan pencocokan |
 | `PROMETHEUS_GROUP_LABEL` | | label pembeda target alert/observe untuk rincian jumlah target |
 | `DASHBOARD_REFRESH_SECONDS` | `30` | |
+| `HISTORY_BACKFILL_DAYS` | `15` | `catat_offline` pertama kali membaca mundur sejauh ini (samakan dengan retensi Prometheus) |
+| `HISTORY_STALE_MINUTES` | `30` | halaman History memberi peringatan jika perekam tidak jalan selama ini |
 | `APPROVED_NETWORKS` | `192.168.0.0/16,17.16.0.0/16@156` | `CIDR[@router_minimal]` |
+
+## Menu History (offline dan maintenance)
+
+Status online/offline tetap dibaca langsung dari Prometheus, tapi untuk riwayat
+kejadian offline perlu disimpan. Perintah `catat_offline` membaca `probe_success`
+(baca-saja) dan menyimpan setiap gangguan sebagai satu kejadian: jam mulai, jam
+pulih, dan durasinya. Aturannya sama dengan panel Baru Pulih: offline satu sampel
+(kedipan) tidak dihitung.
+
+* Jalan pertama membaca mundur `HISTORY_BACKFILL_DAYS` hari (bawaan 15).
+* Jalan berikutnya hanya membaca sejak jalan terakhir (dengan tumpang tindih 1 jam),
+  jadi aman dijalankan berulang dan tidak membuat kejadian ganda.
+* Jika server mati lama, jalankan `python manage.py catat_offline --hari 15`.
+* Hitungan "offline N kali" memakai kejadian yang *mulai* di periode itu. Durasi
+  termasuk gangguan yang terbawa dari periode sebelumnya.
+
+Maintenance dicatat Operator/Admin lewat **Kelola Site → roda gigi → Catat maintenance**
+atau tombol di halaman History site. Ganti NVR otomatis ikut terhitung sebagai maintenance.
+
+Coba di lokal (Windows CMD), setelah `git pull`:
+
+```bat
+.venv\Scripts\activate
+set DJANGO_DEBUG=1
+python manage.py migrate
+python manage.py catat_offline
+python manage.py runserver
+```
+
+Dengan `STATUS_SOURCE=sample`, `catat_offline` membuat riwayat contoh 15 hari.
+Database lama yang sudah berisi data contoh tidak mendapat contoh maintenance;
+pakai `python manage.py load_sample_data --reset` jika ingin contoh lengkap.
+
+### Menjadwalkan di server Linux (mis. VPS Hostinger)
+
+Perintah ini harus jalan dengan environment variable yang sama seperti aplikasi web.
+Contoh skrip `/srv/outlet23/catat-offline.sh` (sesuaikan folder dan nilainya, `chmod 700`):
+
+```sh
+#!/bin/sh
+cd /srv/outlet23 || exit 1
+export DJANGO_SECRET_KEY='...'
+export STATUS_SOURCE=prometheus
+export PROMETHEUS_URL='http://10.8.0.1:9090'
+export PROMETHEUS_JOB_SELECTOR='job="cctv-nvr"'   # pakai tanda kutip tunggal agar kutip ganda tidak hilang
+exec .venv/bin/python manage.py catat_offline --quiet
+```
+
+Lalu jadwalkan tiap 5 menit lewat `crontab -e` milik user aplikasi:
+
+```cron
+*/5 * * * * /srv/outlet23/catat-offline.sh >> /var/log/outlet23-catat-offline.log 2>&1
+```
+
+Server harus bisa menjangkau `PROMETHEUS_URL`. Jika Prometheus hanya terbuka di
+jaringan internal NOC, buka akses dari server ini lebih dulu (VPN/WireGuard, atau
+batasi per IP dan pakai basic auth), lalu uji dengan `python manage.py cek_prometheus`.
+Paket web/shared hosting yang hanya untuk PHP kurang cocok untuk Django; pakai VPS.
 
 ## Tahap 2: menghubungkan ke Prometheus (baca-saja)
 
@@ -253,10 +315,11 @@ Saat inventaris masih berisi data contoh, hampir semua target akan tampil sebaga
 
 ```
 config/                  pengaturan Django (semua dari env)
-monitoring/models.py     Site, NvrRecord (riwayat SN), AuditLog
+monitoring/models.py     Site, NvrRecord (riwayat SN), AuditLog, OfflineEvent, Maintenance
+monitoring/history.py    perekam kejadian offline dan ringkasan menu History
 monitoring/status.py     sumber status: data contoh dan Prometheus baca-saja
 monitoring/services.py   penyusun data dashboard, temuan inventaris, ganti NVR
 monitoring/networks.py   validasi jaringan yang disetujui
-monitoring/management/commands/   setup_roles, load_sample_data, import_sites, cek_prometheus
+monitoring/management/commands/   setup_roles, load_sample_data, import_sites, cek_prometheus, catat_offline
 monitoring/static/monitoring/      CSS dan JS dashboard (tanpa framework)
 ```

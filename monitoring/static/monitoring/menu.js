@@ -12,10 +12,4 @@
     var open = document.querySelector("details.menu[open]");
     if (open) { open.removeAttribute("open"); open.querySelector("summary").focus(); }
   });
-  /* Dari menu ke #tutup / #ganti-nvr: fokus ke isian pertama. */
-  var t = location.hash && document.getElementById(location.hash.slice(1));
-  if (t && t.tagName === "FORM") {
-    var f = t.querySelector("select, input:not([type=hidden]), textarea");
-    if (f) f.focus({ preventScroll: true });
-  }
 })();

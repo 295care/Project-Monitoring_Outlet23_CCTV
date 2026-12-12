@@ -182,11 +182,33 @@ details.inline-del { display: inline-block; vertical-align: top; }
 .filters select { background: var(--bg, #0b1016); border: 1px solid var(--line-2); border-radius: 4px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 13px; }
 dialog.modal { background: #111821; color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; padding: 0; width: min(560px, 94vw); }
 dialog.modal::backdrop { background: rgba(3, 6, 10, .7); }
-dialog.modal .mh { padding: 16px 18px 8px; border-bottom: 1px solid var(--line-2); }
+dialog.modal .mh { padding: 16px 44px 10px 18px; border-bottom: 1px solid var(--line-2); position: relative; }
+dialog.modal .mt { margin: 0; font-size: 17px; }
+dialog.modal .mx { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border: 0; border-radius: 4px; background: none; color: var(--text-2); font-size: 22px; line-height: 1; cursor: pointer; }
+dialog.modal .mx:hover { background: #1c2733; color: var(--text); }
+dialog.modal.danger { border-color: #7a2e2e; }
+dialog.modal.danger .mt { color: #ff9b9b; }
+dialog.modal .warnbox { margin: 0; background: #2a1414; border: 1px solid #5c2626; border-radius: 4px; padding: 10px 12px; color: #f3c2c2; font-size: 13px; }
+dialog.modal form.f { margin: 0; gap: 0; }
+.btn.danger.solid { background: #b42318; border-color: #b42318; color: #fff; }
+.btn.danger.solid:hover { background: #d0342a; }
+.actions { display: grid; gap: 8px; margin-top: 10px; }
+[aria-busy=true] { opacity: .6; cursor: progress; }
+/* Animasi muncul/hilang pop-up */
+dialog.modal[open] { animation: dlg-in .18s ease-out; }
+dialog.modal[open]::backdrop { animation: dlg-fade .18s ease-out; }
+dialog.modal.closing { animation: dlg-out .15s ease-in forwards; }
+dialog.modal.closing::backdrop { animation: dlg-fade .15s ease-in reverse forwards; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dlg-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { dialog.modal[open], dialog.modal.closing, dialog.modal[open]::backdrop { animation: none; } }
 dialog.modal .mb { padding: 14px 18px; display: grid; gap: 12px; max-height: 70vh; overflow: auto; }
 dialog.modal .mf { padding: 12px 18px; border-top: 1px solid var(--line-2); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 dialog.modal label { display: grid; gap: 4px; font-size: 13px; }
 dialog.modal select, dialog.modal input, dialog.modal textarea { background: #0b1016; border: 1px solid var(--line-2); border-radius: 4px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 14px; }
+dialog.modal label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+dialog.modal input[type=checkbox] { width: 16px; height: 16px; padding: 0; flex: none; accent-color: #b42318; }
 .quick { display: flex; gap: 6px; flex-wrap: wrap; }
 .notice { background: #15362a; border: 1px solid #2c6b4f; border-radius: 4px; padding: 12px 14px; color: #a9e8c6; }
 .notice .pw { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 18px; color: #fff; letter-spacing: .05em; user-select: all; }

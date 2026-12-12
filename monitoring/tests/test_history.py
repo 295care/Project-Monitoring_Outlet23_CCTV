@@ -196,6 +196,21 @@ class HistoryViewTests(TestCase):
         r = self.client.get(nxt)
         self.assertContains(r, "Ganti adaptor")
 
+    def test_maintenance_from_site_list_returns_to_list_but_not_offsite(self):
+        self.client.force_login(self.operator)
+        data = {"done_on": timezone.localdate().isoformat(), "done_time": "00:05", "kind": "perbaikan"}
+        url = reverse("site_maintenance", args=[self.site.pk])
+        r = self.client.post(url, {**data, "next": "/sites/?q=x"})
+        self.assertRedirects(r, "/sites/?q=x", fetch_redirect_response=False)
+        r = self.client.post(url, {**data, "next": "//evil.example/sites/"})
+        self.assertRedirects(r, reverse("site_detail", args=[self.site.pk]), fetch_redirect_response=False)
+
+    def test_detail_page_has_confirmation_dialogs(self):
+        self.client.force_login(self.operator)
+        r = self.client.get(reverse("site_detail", args=[self.site.pk]))
+        self.assertContains(r, 'data-dialog="maintenance"')
+        self.assertContains(r, '<dialog class="modal" id="ganti-nvr"')
+
     def test_future_date_and_foreign_event_rejected(self):
         self.client.force_login(self.operator)
         other = Site.objects.get(router_number=2)

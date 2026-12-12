@@ -1,14 +1,25 @@
-<form method="post" action="{% url 'site_maintenance' site.pk %}" class="f" novalidate style="margin-top:10px">
-  {% csrf_token %}
-  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-  <p class="help" style="margin:0">Catat pekerjaan teknisi di site ini. Muncul di menu History.</p>
-  <div class="row">
-    {% include "monitoring/_field.html" with field=maint_form.done_on %}
-    {% include "monitoring/_field.html" with field=maint_form.done_time %}
-  </div>
-  {% include "monitoring/_field.html" with field=maint_form.kind %}
-  {% include "monitoring/_field.html" with field=maint_form.technician %}
-  {% include "monitoring/_field.html" with field=maint_form.note %}
-  {% include "monitoring/_field.html" with field=maint_form.offline_event %}
-  <button class="btn primary" type="submit">Simpan maintenance</button>
-</form>
+<dialog class="modal" id="{{ dialog_id|default:'maintenance' }}" aria-labelledby="{{ dialog_id|default:'maintenance' }}-title"{% if maint_form.errors %} data-open{% endif %}>
+  <form method="post" action="{% url 'site_maintenance' site.pk %}" class="f" novalidate>
+    {% csrf_token %}
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+    <div class="mh">
+      <h2 id="{{ dialog_id|default:'maintenance' }}-title" class="mt">Catat maintenance</h2>
+      <p class="small muted" style="margin:4px 0 0">{{ site.name }} · R{{ site.router_number }}. Muncul di menu History.</p>
+      <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+    </div>
+    <div class="mb">
+      <div class="row">
+        {% include "monitoring/_field.html" with field=maint_form.done_on %}
+        {% include "monitoring/_field.html" with field=maint_form.done_time %}
+      </div>
+      {% include "monitoring/_field.html" with field=maint_form.kind %}
+      {% include "monitoring/_field.html" with field=maint_form.technician %}
+      {% include "monitoring/_field.html" with field=maint_form.note %}
+      {% include "monitoring/_field.html" with field=maint_form.offline_event %}
+    </div>
+    <div class="mf">
+      <button type="button" class="btn" data-close>Batal</button>
+      <button class="btn primary" type="submit">Simpan maintenance</button>
+    </div>
+  </form>
+</dialog>

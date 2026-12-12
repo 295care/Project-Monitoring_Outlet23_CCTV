@@ -36,10 +36,14 @@
         <h2 class="panel-title">Kamera per kanal <span class="tiny muted" style="text-transform:none;letter-spacing:0">uji coba</span></h2>
         {% if chan_poll %}
           {% if chan_poll.ok %}<span class="chan {% if chan_up == chan_rows|length %}ok{% elif chan_up == 0 %}bad{% else %}warn{% endif %}"><span class="bar">{% for r in chan_rows %}<i class="{% if not r.online %}d{% endif %}"></i>{% endfor %}{% for n in chan_empty %}<i class="e"></i>{% endfor %}</span> <b>{{ chan_up }}/{{ chan_rows|length }} kamera aktif</b></span>{% endif %}
-          <span class="tiny muted">dicek {{ chan_poll.checked_at|date:"H.i" }} WIB</span>
+          <span class="tiny muted">status dicek {{ chan_poll.checked_at|date:"H.i" }} WIB</span>
         {% endif %}
         <span class="chan-tools">
-          {% if chan_up %}<label class="check small"><input type="checkbox" id="snap-auto"> Perbarui foto tiap 10 detik</label>{% endif %}
+          {% if chan_up %}<span class="snap-auto">
+            <button type="button" class="switch" id="snap-auto" role="switch" aria-checked="false" aria-describedby="snap-state"><span class="knob"></span></button>
+            <label for="snap-auto" class="small">Perbarui foto otomatis</label>
+            <span class="tiny muted m" id="snap-state" aria-live="polite">Mati</span>
+          </span>{% endif %}
           {% if chan_names and not site.is_archived %}<button type="button" class="btn small" data-dialog="nama-kanal">✎ Ubah nama kanal</button>{% endif %}
         </span>
       </div>

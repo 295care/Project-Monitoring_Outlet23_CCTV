@@ -486,3 +486,23 @@ a.chan-link { display: block; color: inherit; text-decoration: none; border-radi
 a.chan-link:hover, a.chan-link:focus-visible { background: rgba(110,168,254,.08); }
 .cam-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 12px; font-family: inherit; color: #8fbaff; text-decoration: none; white-space: nowrap; }
 a.cam-link:hover, a.chan-link:hover .cam-link { text-decoration: underline; }
+
+/* Dashboard: tab daftar dan pengurutan */
+.list-head { justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.seg.tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.seg.tabs button b { font-weight: 500; font-size: 11.5px; color: var(--muted); background: rgba(255,255,255,.05); border-radius: 9px; padding: 1px 7px; }
+.seg.tabs button[aria-pressed="true"] b { color: var(--text); background: rgba(110,168,254,.18); }
+.seg.tabs button[data-tab="offline"] b { color: #ff9b9b; }
+.tbl-title { margin: 4px 0 10px; }
+.t thead th[data-sort] { cursor: pointer; user-select: none; }
+.t thead th[data-sort]:hover, .t thead th[data-sort]:focus-visible { color: var(--text); }
+.t thead th[data-sort]::after { content: "↕"; margin-left: 4px; opacity: .35; font-size: 10px; }
+.t thead th[aria-sort="ascending"]::after { content: "▲"; opacity: 1; color: #8fbaff; }
+.t thead th[aria-sort="descending"]::after { content: "▼"; opacity: 1; color: #8fbaff; }
+@media (max-width: 760px) {
+  .list-head { flex-direction: column; align-items: stretch; }
+  .seg.tabs { flex-wrap: wrap; overflow: visible; }
+  .seg.tabs button { flex: 1 1 auto; justify-content: center; }
+  .sort-pick { display: flex; align-items: center; gap: 8px; }
+  .sort-pick select { flex: 1; }
+}

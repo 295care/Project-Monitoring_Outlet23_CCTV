@@ -2,7 +2,16 @@
   "use strict";
   var N = window.NOC, el = N.el;
   var LIMIT = 25;
-  var state = { filter: null, view: "table", q: "", rf: "all", showAll: false };
+  var SORT_KEY = "outlet23.dash.sort";
+  var SORTS = ["default:asc", "duration:desc", "duration:asc", "name:asc", "name:desc", "router:asc", "router:desc", "status:asc", "status:desc", "cams:desc", "cams:asc"];
+  // Arah pertama saat judul kolom diklik.
+  var FIRST_DIR = { name: "asc", router: "asc", status: "asc", duration: "desc", cams: "desc" };
+  function loadSort() {
+    var v = null;
+    try { v = window.localStorage.getItem(SORT_KEY); } catch (e) { v = null; }
+    return SORTS.indexOf(v) >= 0 ? v : "default:asc";
+  }
+  var state = { filter: null, view: "table", q: "", rf: "all", showAll: false, sort: loadSort() };
   var poller = null, editing = null;
   var data = null;
   var prevStatus = null, lastViewKey = null;
@@ -20,7 +29,7 @@
     return s.site_id.toLowerCase().indexOf(q) >= 0;
   }
 
-  function sortSites(a, b) {
+  function defaultOrder(a, b) {
     var r = RANK[a.status] - RANK[b.status];
     if (r) return r;
     if (a.status === "offline" || a.status === "known") {
@@ -29,6 +38,50 @@
       if (am !== bm) return bm - am;
     }
     return a.router - b.router;
+  }
+
+  function camCount(s) {
+    if (s.chan && s.chan.ok) return s.chan.total;
+    return s.cams === null || s.cams === undefined ? null : s.cams;
+  }
+
+  // Nilai kosong (durasi tidak diketahui, kamera belum diisi) selalu di bawah, apa pun arahnya.
+  function byValue(get, dir) {
+    return function (a, b) {
+      var x = get(a), y = get(b);
+      if (x === null && y === null) return defaultOrder(a, b);
+      if (x === null) return 1;
+      if (y === null) return -1;
+      var r = typeof x === "string" ? x.localeCompare(y, "id", { sensitivity: "base", numeric: true }) : x - y;
+      if (!r) return a.router - b.router;
+      return dir === "desc" ? -r : r;
+    };
+  }
+
+  function sorter() {
+    var p = state.sort.split(":"), key = p[0], dir = p[1];
+    if (key === "name") return byValue(function (s) { return s.name; }, dir);
+    if (key === "router") return byValue(function (s) { return s.router; }, dir);
+    if (key === "status") return byValue(function (s) { return RANK[s.status]; }, dir);
+    if (key === "cams") return byValue(camCount, dir);
+    if (key === "duration") return byValue(function (s) { return s.duration_min === null || s.duration_min === undefined ? null : s.duration_min; }, dir);
+    return defaultOrder;
+  }
+
+  function setSort(v) {
+    state.sort = SORTS.indexOf(v) >= 0 ? v : "default:asc";
+    try { window.localStorage.setItem(SORT_KEY, state.sort); } catch (e) { /* mode privat */ }
+    state.showAll = false;
+    render();
+  }
+
+  function paintSort() {
+    var p = state.sort.split(":");
+    $("sort").value = state.sort;
+    document.querySelectorAll("th[data-sort]").forEach(function (th) {
+      var on = th.getAttribute("data-sort") === p[0];
+      th.setAttribute("aria-sort", on ? (p[1] === "desc" ? "descending" : "ascending") : "none");
+    });
   }
 
   function statusCell(s) {
@@ -226,11 +279,14 @@
 
     var q = state.q.trim().toLowerCase();
     var scope = data.sites.filter(function (s) { return matches(s, q); });
-    var match = scope.filter(function (s) { return (state.filter === "all" || state.rf === "check" || s.status === state.filter) && rfMatch(s); }).sort(sortSites);
+    var match = scope.filter(function (s) { return (state.filter === "all" || state.rf === "check" || s.status === state.filter) && rfMatch(s); }).sort(sorter());
 
     $("tbl-name").textContent = state.rf === "check" ? "Perlu dicek data" : TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
-    $("show-all-status").hidden = state.filter === "all";
+    var tabCounts = { offline: c.offline, known: c.known, online: c.online, unknown: c.unknown, all: data.sites.length };
+    document.querySelectorAll("[data-count]").forEach(function (b) { b.textContent = tabCounts[b.getAttribute("data-count")]; });
+    document.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-pressed", String(state.filter === b.getAttribute("data-tab"))); });
+    paintSort();
 
     var tbody = $("rows");
     tbody.replaceChildren.apply(tbody, (state.showAll ? match : match.slice(0, LIMIT)).map(function (s) {
@@ -435,7 +491,22 @@
       render();
     });
   });
-  $("show-all-status").addEventListener("click", function () { state.filter = "all"; render(); });
+  document.querySelectorAll("[data-tab]").forEach(function (b) {
+    b.addEventListener("click", function () { state.filter = b.getAttribute("data-tab"); state.showAll = false; render(); });
+  });
+  $("sort").addEventListener("change", function (e) { setSort(e.target.value); });
+  document.querySelectorAll("th[data-sort]").forEach(function (th) {
+    var key = th.getAttribute("data-sort");
+    th.tabIndex = 0;
+    th.title = "Klik untuk mengurutkan";
+    function go() {
+      var p = state.sort.split(":");
+      var dir = p[0] === key ? (p[1] === "asc" ? "desc" : "asc") : FIRST_DIR[key];
+      setSort(key + ":" + dir);
+    }
+    th.addEventListener("click", go);
+    th.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
   $("more").addEventListener("click", function () { state.showAll = true; render(); });
   $("q").addEventListener("input", function (e) { state.q = e.target.value; state.showAll = false; render(); });
   document.querySelectorAll("[data-view]").forEach(function (b) {

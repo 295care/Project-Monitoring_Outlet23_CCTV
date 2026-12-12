@@ -20,7 +20,9 @@ CHANNEL_CHOICES = [(4, "4 ch"), (8, "8 ch"), (16, "16 ch"), (32, "32 ch"), (64, 
 
 
 def normalize_sn(value):
-    return (value or "").strip().upper().replace(" ", "")
+    """' SN : af147 ' -> 'AF147'. Awalan 'SN:' dari sheet dibuang."""
+    raw = re.sub(r"^\s*S/?N\s*:\s*", "", value or "", flags=re.I)
+    return raw.strip().upper().replace(" ", "")
 
 
 def normalize_probe_target(value):

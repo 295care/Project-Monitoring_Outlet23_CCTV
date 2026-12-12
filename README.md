@@ -140,8 +140,11 @@ python manage.py import_sites data/outlet23.csv            # simulasi, tidak men
 python manage.py import_sites data/outlet23.csv --commit   # simpan
 ```
 
-Kolom yang dikenali: `Router`, `Nama Outlet`, `IP NVR`, `Port`, `Kamera`, `Kanal`,
-`SN NVR`, `Site ID`, `Aktif`, `Keterangan`, `Alamat Probe` (atau `IP Publik` + `Port Publik`). Kolom lain, termasuk password, diabaikan.
+Kolom yang dikenali: `Router` / `Nama Router` ("Router 12"), `Nama Outlet` / `Site`, `IP NVR`, `Port`,
+`Kamera` / `Jumlah Kamera`, `Kanal`, `SN NVR` / `Serial Number` (awalan "SN :" dibuang), `Site ID`, `Aktif`,
+`Keterangan`, `Alamat Probe` (atau `IP Publik` berisi `IP:port`, atau `IP Publik` + `Port Publik`).
+Kolom lain, termasuk password, CCTV, dan RB, diabaikan. Kolom kosong di kiri tidak masalah, pemisah koma
+atau titik koma dideteksi otomatis. Tanpa kolom `Aktif`, keterangan berisi "hilang" membuat site nonaktif.
 Baris yang alamatnya di luar jaringan yang disetujui dilewati, dan SN yang sudah
 dipakai site lain dikosongkan. Semuanya dilaporkan di output.
 

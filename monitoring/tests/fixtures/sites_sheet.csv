@@ -1,0 +1,4 @@
+,,No,Nama Router,Site,Ip Nvr,IP Publik WAN,Jumlah Kamera,User Password,Serial Number,CCTV,RB,Keterangan
+,,1,Router 1,Contoh Satu,192.168.31.100,203.0.113.5:3881,4,user: admin password: rahasia,SN : AF1470001,Online,Online,Aktif
+,,2,Router 2,Contoh Dua,192.168.32.100,203.0.113.5:3882,5,user: admin password: rahasia,SN: D9460002,Offline,Offline,Offline
+,,3,Router 3,Contoh Tiga,192.168.33.100,203.0.113.5:3883,4,user: admin password: rahasia,,Offline,Offline,Unit Hilang

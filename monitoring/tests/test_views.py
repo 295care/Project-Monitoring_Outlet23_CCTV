@@ -173,6 +173,29 @@ class ImportTests(TestCase):
         self.assertEqual(Site.objects.filter(name="Contoh Satu").count(), 2)
 
 
+class ImportSheetFormatTests(TestCase):
+    """Format sheet Data CCTV Outlet 23: kolom kosong di kiri, 'Router N', 'SN : ...', IP Publik IP:port."""
+
+    def test_sheet_headers_and_values(self):
+        path = FIXTURE.parent / "sites_sheet.csv"
+        call_command("import_sites", str(path), "--commit", stdout=StringIO())
+        self.assertEqual(Site.objects.count(), 3)
+        s1 = Site.objects.get(router_number=1)
+        self.assertEqual(s1.name, "Contoh Satu")
+        self.assertEqual(s1.nvr_sn, "AF1470001")
+        self.assertEqual(s1.probe_target, "203.0.113.5:3881")
+        self.assertEqual(s1.live_view_url, "http://203.0.113.5:3881/")
+        self.assertEqual(s1.camera_count, 4)
+        self.assertEqual(s1.notes, "")
+        self.assertTrue(s1.is_active)
+        s2 = Site.objects.get(router_number=2)
+        self.assertEqual(s2.nvr_sn, "D9460002")
+        self.assertTrue(s2.is_active)  # offline tetap dipantau
+        s3 = Site.objects.get(router_number=3)
+        self.assertFalse(s3.is_active)
+        self.assertEqual(s3.inactive_reason, "Unit Hilang")
+
+
 class PrometheusViewTests(TestCase):
     """Dashboard dan Kelola Site saat sumber status Prometheus (dengan klien tiruan)."""
 

@@ -5,10 +5,16 @@ Data asli tidak disimpan di repository. Simpan CSV di komputer/VPS lalu
 jalankan perintah ini. Default-nya hanya simulasi (dry run); tambahkan
 --commit untuk benar-benar menyimpan.
 
-Kolom yang dikenali (huruf besar/kecil bebas):
-  router, nama | outlet, ip, port, kamera, kanal, sn, site_id, aktif, keterangan,
-  alamat probe (IP:port publik), atau ip publik + port publik
-Kolom lain (termasuk password/username) diabaikan dan tidak pernah dibaca.
+Kolom yang dikenali (huruf besar/kecil bebas, judul boleh diawali alias, mis.
+"IP Publik WAN"):
+  router | nama router ("Router 12"), nama | outlet | site, ip, port, kamera,
+  kanal, sn ("SN : AF147..." juga bisa), site_id, aktif, keterangan,
+  alamat probe (IP:port publik), atau ip publik (boleh "IP:port") + port publik
+Kolom lain (termasuk password/username, CCTV, RB) diabaikan dan tidak pernah dibaca.
+Kolom kosong di kiri (sheet mulai dari kolom C) tidak masalah.
+
+Jika tidak ada kolom aktif, keterangan yang berisi "hilang" (mis. "Unit Hilang")
+membuat site nonaktif. Keterangan "Offline" tetap aktif (tetap dipantau).
 
 Alamat probe adalah alamat yang dicek Prometheus (IP publik gateway dan port
 dari ISP). Jika sheet tidak punya kolomnya, --probe-gateway dan
@@ -21,6 +27,8 @@ yang sama di beberapa router.
 """
 
 import csv
+import io
+import re
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
@@ -30,8 +38,8 @@ from monitoring.models import NvrRecord, Site, normalize_sn
 from monitoring.services import record_audit
 
 ALIASES = {
-    "router": ["router", "no router", "nomor router", "no"],
-    "name": ["nama", "outlet", "nama outlet", "name"],
+    "router": ["router", "nama router", "no router", "nomor router", "no"],
+    "name": ["nama", "outlet", "nama outlet", "name", "site", "nama site"],
     "ip": ["ip", "ip nvr", "ip address", "alamat nvr"],
     "port": ["port", "port nvr"],
     "cams": ["kamera", "jumlah kamera", "cam", "cams"],
@@ -52,13 +60,39 @@ def to_int(value):
     return int(value) if value.isdigit() else None
 
 
+def router_no(value):
+    """'12' atau 'Router 12' -> 12."""
+    m = re.fullmatch(r"(?:router|r)?\s*(\d+)", (value or "").strip(), flags=re.I)
+    return int(m.group(1)) if m else None
+
+
+def find_columns(fieldnames):
+    headers = {(h or "").strip().lower(): h for h in (fieldnames or []) if (h or "").strip()}
+    cols = {}
+    for key, names in ALIASES.items():
+        for n in names:
+            if n in headers:
+                cols[key] = headers[n]
+                break
+        else:
+            # Judul yang diawali alias panjang, mis. "IP Publik WAN" atau "Jumlah Kamera Terpasang".
+            for n in names:
+                if len(n) < 6:
+                    continue
+                hit = next((orig for low, orig in headers.items() if low.startswith(n + " ")), None)
+                if hit and hit not in cols.values():
+                    cols[key] = hit
+                    break
+    return cols
+
+
 class Command(BaseCommand):
     help = "Impor inventaris site dari CSV. Tanpa --commit hanya simulasi."
 
     def add_arguments(self, parser):
         parser.add_argument("csv_path")
         parser.add_argument("--commit", action="store_true", help="Simpan ke database.")
-        parser.add_argument("--delimiter", default=",")
+        parser.add_argument("--delimiter", default="auto", help="Bawaan: deteksi otomatis koma atau titik koma.")
         parser.add_argument("--probe-gateway", help="IP publik gateway untuk alamat probe bawaan.")
         parser.add_argument("--probe-port-base", type=int,
                             help="Port bawaan = base + nomor router (router 1 = 3881 berarti base 3880).")
@@ -74,26 +108,30 @@ class Command(BaseCommand):
     def probe_for(self, get, cols, router, opts):
         if "probe" in cols and get("probe"):
             return get("probe"), "sheet"
+        if "pub_ip" in cols and ":" in get("pub_ip"):
+            return get("pub_ip"), "sheet"
         if "pub_ip" in cols and "pub_port" in cols and get("pub_ip") and get("pub_port"):
             return f"{get('pub_ip')}:{get('pub_port')}", "sheet"
         if opts.get("probe_gateway") and opts.get("probe_port_base") is not None:
             return f"{opts['probe_gateway']}:{opts['probe_port_base'] + router}", "bawaan"
         return None, None
 
-    def handle(self, csv_path, commit=False, delimiter=",", **opts):
+    def handle(self, csv_path, commit=False, delimiter="auto", **opts):
         try:
-            fh = open(csv_path, newline="", encoding="utf-8-sig")
+            with open(csv_path, "rb") as raw_fh:
+                data = raw_fh.read()
         except OSError as exc:
             raise CommandError(str(exc))
-        with fh:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252")  # CSV biasa dari Excel Windows
+        if delimiter == "auto":
+            first = text.splitlines()[0] if text else ""
+            delimiter = ";" if first.count(";") > first.count(",") else ","
+        with io.StringIO(text, newline="") as fh:
             reader = csv.DictReader(fh, delimiter=delimiter)
-            headers = {h.strip().lower(): h for h in (reader.fieldnames or [])}
-            cols = {}
-            for key, names in ALIASES.items():
-                for n in names:
-                    if n in headers:
-                        cols[key] = headers[n]
-                        break
+            cols = find_columns(reader.fieldnames)
             missing = [k for k in ("router", "ip") if k not in cols]
             if missing:
                 raise CommandError(f"Kolom wajib tidak ditemukan: {', '.join(missing)}")
@@ -103,7 +141,7 @@ class Command(BaseCommand):
         with transaction.atomic():
             for lineno, raw in enumerate(rows, start=2):
                 get = lambda k: (raw.get(cols[k]) or "").strip() if k in cols else ""
-                router = to_int(get("router"))
+                router = router_no(get("router"))
                 if router is None:
                     self.stdout.write(f"baris {lineno}: dilewati, nomor router kosong")
                     stats["dilewati"] += 1
@@ -122,7 +160,10 @@ class Command(BaseCommand):
                 site.channel_capacity = to_int(get("cap")) if "cap" in cols else site.channel_capacity
                 if is_new:
                     site.nvr_sn = normalize_sn(get("sn"))
-                site.notes = get("notes")[:200] or site.notes
+                notes = get("notes")
+                if notes.lower() in ("aktif", "active"):
+                    notes = ""
+                site.notes = notes[:200] or site.notes
                 probe, probe_src = self.probe_for(get, cols, router, opts)
                 if probe:
                     site.probe_target = probe
@@ -132,6 +173,9 @@ class Command(BaseCommand):
                     site.is_active = not any(w in active_raw for w in INACTIVE_WORDS)
                     if not site.is_active and not site.inactive_reason:
                         site.inactive_reason = (get("notes") or get("active"))[:120]
+                elif "active" not in cols and "hilang" in notes.lower():
+                    site.is_active = False
+                    site.inactive_reason = site.inactive_reason or notes[:120]
                 problem = self.validate(site)
                 if problem and "probe_target" in problem.message_dict:
                     self.stdout.write(f"baris {lineno} R{router}: alamat probe dikosongkan, "

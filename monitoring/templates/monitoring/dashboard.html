@@ -71,23 +71,43 @@
         <button type="button" data-view="grid" aria-pressed="false">Ubin</button>
       </div>
     </div>
-    <div class="toolbar" style="justify-content:space-between">
-      <h2 id="tbl-title"><span id="tbl-name">Semua site</span> <span class="m muted small" id="result-text"></span></h2>
-      <button type="button" class="btn small" id="show-all-status" hidden>Tampilkan semua status</button>
+    <div class="toolbar list-head">
+      <div class="seg tabs" role="group" aria-label="Tampilkan site" id="scope-tabs">
+        <button type="button" data-tab="offline" aria-pressed="false">Offline <b class="m" data-count="offline">–</b></button>
+        <button type="button" data-tab="known" aria-pressed="false">Diketahui <b class="m" data-count="known">–</b></button>
+        <button type="button" data-tab="online" aria-pressed="false">Online <b class="m" data-count="online">–</b></button>
+        <button type="button" data-tab="unknown" aria-pressed="false">Belum terverifikasi <b class="m" data-count="unknown">–</b></button>
+        <button type="button" data-tab="all" aria-pressed="false">Semua <b class="m" data-count="all">–</b></button>
+      </div>
+      <label class="filters small sort-pick">Urutkan
+        <select id="sort" aria-label="Urutkan daftar">
+          <option value="default:asc">Status, gangguan terlama dulu</option>
+          <option value="duration:desc">Durasi terlama</option>
+          <option value="duration:asc">Durasi terbaru</option>
+          <option value="name:asc">Nama A–Z</option>
+          <option value="name:desc">Nama Z–A</option>
+          <option value="router:asc">Nomor router kecil → besar</option>
+          <option value="router:desc">Nomor router besar → kecil</option>
+          <option value="status:asc">Status</option>
+          <option value="cams:desc">Kamera terbanyak</option>
+          <option value="cams:asc">Kamera paling sedikit</option>
+        </select>
+      </label>
     </div>
+    <h2 id="tbl-title" class="tbl-title"><span id="tbl-name">Semua site</span> <span class="m muted small" id="result-text"></span></h2>
 
     <div id="table-view">
       <div class="tablewrap">
         <table class="t">
           <thead><tr>
-            <th scope="col" style="width:30%">Outlet</th>
-            <th scope="col">Router</th>
-            <th scope="col" style="width:14%">Status</th>
+            <th scope="col" style="width:30%" data-sort="name">Outlet</th>
+            <th scope="col" data-sort="router">Router</th>
+            <th scope="col" style="width:14%" data-sort="status">Status</th>
             <th scope="col">Catatan</th>
-            <th scope="col">Kamera</th>
+            <th scope="col" data-sort="cams">Kamera</th>
             <th scope="col">SN NVR</th>
-            <th scope="col">Sejak</th>
-            <th scope="col">Durasi</th>
+            <th scope="col" data-sort="duration">Sejak</th>
+            <th scope="col" data-sort="duration">Durasi</th>
             <th scope="col">Aksi</th>
           </tr></thead>
           <tbody id="rows"></tbody>

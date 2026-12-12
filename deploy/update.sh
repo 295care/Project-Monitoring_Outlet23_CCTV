@@ -16,6 +16,8 @@ echo "==> File statis"
 ( set -a; . /etc/outlet23/outlet23.env; set +a; .venv/bin/python manage.py collectstatic --noinput -v 0 )
 echo "==> Memulai ulang layanan"
 install -m 644 deploy/outlet23.service /etc/systemd/system/outlet23.service
+install -m 644 deploy/outlet23-catat.service /etc/systemd/system/outlet23-catat.service
+install -m 644 deploy/outlet23-catat.timer /etc/systemd/system/outlet23-catat.timer
 systemctl daemon-reload
 systemctl restart outlet23
 sleep 2

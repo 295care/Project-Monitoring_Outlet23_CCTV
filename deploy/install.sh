@@ -139,6 +139,18 @@ systemctl restart outlet23
 sleep 2
 systemctl is-active --quiet outlet23 || { journalctl -u outlet23 -n 40 --no-pager; die "Layanan outlet23 tidak mau jalan (lihat log di atas)."; }
 
+# Perekam riwayat offline (menu History): hanya aktif jika sumber status Prometheus.
+install -m 644 "$APP_DIR/deploy/outlet23-catat.service" /etc/systemd/system/outlet23-catat.service
+install -m 644 "$APP_DIR/deploy/outlet23-catat.timer" /etc/systemd/system/outlet23-catat.timer
+systemctl daemon-reload
+if grep -q '^STATUS_SOURCE=prometheus' "$ENV_FILE"; then
+    systemctl enable --now outlet23-catat.timer >/dev/null
+    echo "Jadwal catat_offline tiap 5 menit: aktif."
+else
+    systemctl disable --now outlet23-catat.timer >/dev/null 2>&1 || true
+    echo "Jadwal catat_offline: belum aktif (STATUS_SOURCE bukan prometheus)."
+fi
+
 say "8/9 Mengatur Nginx dan firewall (situs lain tidak diubah)"
 SERVER_NAME="${DOMAIN:-_}"
 sed "s/__SERVER_NAME__/$SERVER_NAME/; s/__PORT__/$PORT/" "$APP_DIR/deploy/nginx-outlet23.conf" \

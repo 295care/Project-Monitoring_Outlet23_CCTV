@@ -5,6 +5,7 @@
   var state = { filter: null, view: "table", q: "", rf: "all", showAll: false };
   var poller = null, editing = null;
   var data = null;
+  var prevStatus = null, lastViewKey = null;
   var $ = function (id) { return document.getElementById(id); };
   var RANK = { offline: 0, known: 1, unknown: 2, online: 3, inactive: 4 };
   var TITLES = { offline: "Outlet offline", known: "Offline diketahui", online: "Outlet online", unknown: "Belum terverifikasi", all: "Semua site" };
@@ -143,14 +144,26 @@
       (t.unmatched ? ", " + t.unmatched + " belum ada di inventaris" : "");
   }
 
+  // Animasi ringan: ulang animasi CSS dengan melepas lalu memasang kelas.
+  function replay(node, cls) {
+    if (!node) return;
+    node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls);
+  }
+  function setNum(id, v) {
+    var n = $(id), t = String(v);
+    if (n.textContent !== t && n.textContent !== "–") replay(n, "bump");
+    n.textContent = t;
+  }
+  function changed(s) { return prevStatus && prevStatus[s.pk] !== undefined && prevStatus[s.pk] !== s.status; }
+
   function render() {
     if (!data) return;
     var c = data.counts, th = data.thresholds;
-    $("n-offline").textContent = c.offline;
-    $("n-known").textContent = c.known;
-    $("n-online").textContent = c.online;
-    $("n-total").textContent = c.total;
-    $("n-unknown").textContent = c.unknown;
+    setNum("n-offline", c.offline);
+    setNum("n-known", c.known);
+    setNum("n-online", c.online);
+    setNum("n-total", c.total);
+    setNum("n-unknown", c.unknown);
     $("pct").textContent = String(c.online_pct).replace(".", ",");
     $("scope-total").textContent = c.total;
     $("source-note").textContent = (data.source === "sample" ? "status dari DATA CONTOH" : "status dari Prometheus") +
@@ -181,19 +194,28 @@
     $("show-all-status").hidden = state.filter === "all";
 
     var tbody = $("rows");
-    tbody.replaceChildren.apply(tbody, (state.showAll ? match : match.slice(0, LIMIT)).map(function (s) { return row(s, th); }));
+    tbody.replaceChildren.apply(tbody, (state.showAll ? match : match.slice(0, LIMIT)).map(function (s) {
+      var tr = row(s, th);
+      if (changed(s)) tr.classList.add("chg");
+      return tr;
+    }));
     $("no-rows").hidden = match.length > 0;
     $("more").hidden = state.showAll || match.length <= LIMIT;
     $("more").textContent = "Tampilkan semua " + match.length + " baris";
 
     var tiles = $("tiles");
     tiles.replaceChildren.apply(tiles, scope.slice().sort(function (a, b) { return a.router - b.router; }).map(function (s) {
-      return el("div", { cls: "tile " + s.status, title: s.name + " · router " + s.router + " · " + (s.note ? s.note.reason : s.reason) }, [
+      return el("div", { cls: "tile " + s.status + (changed(s) ? " chg" : ""), title: s.name + " · router " + s.router + " · " + (s.note ? s.note.reason : s.reason) }, [
         el("b", { cls: "m", text: String(s.router) }), el("span", { text: s.name })
       ]);
     }));
     $("table-view").hidden = state.view !== "table";
     $("grid-view").hidden = state.view !== "grid";
+    var viewKey = [state.view, state.filter, state.rf, state.showAll].join("|");
+    if (lastViewKey !== null && viewKey !== lastViewKey) replay($(state.view === "table" ? "table-view" : "grid-view"), "swap-in");
+    lastViewKey = viewKey;
+    prevStatus = {};
+    data.sites.forEach(function (s) { prevStatus[s.pk] = s.status; });
 
     var rec = $("recovered");
     rec.replaceChildren.apply(rec, data.recovered.length ? data.recovered.map(function (x) {

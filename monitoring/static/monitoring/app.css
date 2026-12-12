@@ -295,3 +295,34 @@ ol.list { padding: 0; }
 .chart .down { position: absolute; bottom: 0; left: 0; right: 0; background: #4a1a20; border-radius: 2px 2px 0 0; }
 .chart .b { position: relative; z-index: 1; }
 .f input[type=time] { background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 8px 10px; min-height: 38px; font-size: 14px; color: var(--text); color-scheme: dark; }
+
+/* Animasi & transisi: ringan (150–250 ms), mati otomatis bila pengguna memilih kurangi gerakan. */
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes swap-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes bump { 0% { transform: none; } 40% { transform: scale(1.12); } 100% { transform: none; } }
+@keyframes row-flash { from { background-color: rgba(142, 193, 255, .22); } }
+@keyframes ring { from { box-shadow: 0 0 0 3px rgba(142, 193, 255, .85); } to { box-shadow: 0 0 0 0 rgba(142, 193, 255, 0); } }
+
+main.page { animation: page-in .22s ease-out backwards; transition: opacity .25s; }
+.btn, .seg button, .seg a, .nav a, .live, .linkbtn, .menu-list a, .card, .tile, .search,
+.t tbody tr > *, .f input, .f select, dialog.modal input, dialog.modal select {
+  transition: background-color .15s, color .15s, border-color .15s, box-shadow .15s, transform .15s; }
+.card:hover { border-color: #2f3f52; transform: translateY(-1px); }
+.card:active, .btn:active { transform: translateY(1px); }
+.tile:hover { transform: scale(1.06); position: relative; z-index: 1; }
+.swap-in { animation: swap-in .2s ease-out; }
+.menu[open] > .menu-list { animation: pop-in .14s ease-out; transform-origin: top right; }
+details[open] > :not(summary) { animation: swap-in .18s ease-out; }
+.msgs li { animation: swap-in .25s ease-out backwards; }
+.bump { display: inline-block; animation: bump .3s ease-out; }
+tr.chg > * { animation: row-flash 1.6s ease-out; }
+.tile.chg { animation: ring 1.6s ease-out; }
+
+/* Mode layar TV: tanpa animasi masuk halaman dan efek hover, hanya penanda perubahan. */
+body.wall main.page { animation: none; }
+body.wall .card:hover, body.wall .tile:hover { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

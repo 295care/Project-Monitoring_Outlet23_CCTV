@@ -303,3 +303,20 @@ class SnapshotTests(TestCase):
         self.site.save()
         self.client.force_login(self.op)
         self.assertEqual(self.client.get(self.url).status_code, 404)
+
+
+class LinkTests(TestCase):
+    def test_site_list_links_to_detail_and_camera(self):
+        site = Site.objects.create(site_id="S23-004", name="Klaten", router_number=3,
+                                   nvr_host="192.168.33.100", probe_target="203.0.113.11:3883", channel_check=True)
+        other = Site.objects.create(site_id="S23-005", name="Kalasan", router_number=4,
+                                    nvr_host="192.168.34.100", probe_target="203.0.113.12:3884")
+        op = User.objects.create_user("op4", password="x-pass-12345")
+        op.groups.add(Group.objects.get(name=OPERATOR))
+        self.client.force_login(op)
+        page = self.client.get(reverse("site_list")).content.decode()
+        detail = reverse("site_detail", args=[site.pk])
+        self.assertIn(f'href="{detail}#kamera"', page)
+        self.assertIn(f'href="{reverse("site_detail", args=[other.pk])}"', page)
+        self.assertNotIn(f'href="{reverse("site_detail", args=[other.pk])}#kamera"', page)
+        self.assertIn("window.SITE_URL", self.client.get(reverse("dashboard")).content.decode())

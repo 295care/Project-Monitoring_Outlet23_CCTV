@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Pasang Dashboard CMS Outlet 23 di VPS Ubuntu 24.04 (Hostinger).
+#
+# Jalankan sebagai root dari folder repo yang sudah di-clone ke /srv/outlet23:
+#   bash /srv/outlet23/deploy/install.sh cms.domainanda.com email@anda.com
+# Tanpa domain (uji lewat http://IP dulu):
+#   bash /srv/outlet23/deploy/install.sh
+#
+# Aman dijalankan ulang. File rahasia /etc/outlet23/outlet23.env hanya dibuat sekali
+# dan tidak pernah ditimpa; untuk mengganti domain, jalankan ulang dengan domain baru.
+set -euo pipefail
+
+DOMAIN="${1:-}"
+EMAIL="${2:-}"
+APP_DIR=/srv/outlet23
+APP_USER=outlet23
+ENV_DIR=/etc/outlet23
+ENV_FILE=$ENV_DIR/outlet23.env
+PORT=8001
+
+say()  { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
+warn() { printf '\n\033[1;33m!!  %s\033[0m\n' "$*"; }
+die()  { printf '\n\033[1;31mGAGAL: %s\033[0m\n' "$*"; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "Jalankan sebagai root (atau pakai: sudo bash $0 ...)."
+[ -f "$APP_DIR/manage.py" ] || die "Repo belum ada di $APP_DIR. Ikuti langkah clone di deploy/PANDUAN-VPS.md."
+. /etc/os-release
+[ "${ID:-}" = "ubuntu" ] || warn "Skrip ini diuji untuk Ubuntu. OS terdeteksi: ${PRETTY_NAME:-tidak diketahui}."
+
+SERVER_IP="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+
+say "1/9 Memasang paket sistem (Python, PostgreSQL, Nginx, Certbot, firewall)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q python3 python3-venv python3-pip postgresql nginx \
+    certbot python3-certbot-nginx ufw git curl dnsutils
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+    || die "Butuh Python 3.11 atau lebih baru. Pilih template Ubuntu 24.04 di hPanel."
+
+say "2/9 Membuat user sistem '$APP_USER' (khusus menjalankan aplikasi, tanpa login)"
+id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$APP_USER"
+
+say "3/9 Menyiapkan database PostgreSQL (tanpa password, lewat socket lokal)"
+sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='$APP_USER'" | grep -q 1 \
+    || sudo -u postgres createuser "$APP_USER"
+sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='$APP_USER'" | grep -q 1 \
+    || sudo -u postgres createdb --owner="$APP_USER" --encoding=UTF8 "$APP_USER"
+
+say "4/9 Menulis pengaturan rahasia ke $ENV_FILE"
+install -d -m 750 -o root -g "$APP_USER" "$ENV_DIR"
+if [ ! -f "$ENV_FILE" ]; then
+    SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+    cat > "$ENV_FILE" <<ENV
+# Pengaturan Dashboard CMS Outlet 23 di server ini. JANGAN dibagikan atau di-commit.
+# Setelah mengubah file ini: systemctl restart outlet23
+DJANGO_DEBUG=0
+DJANGO_SECRET_KEY=$SECRET
+DJANGO_BEHIND_PROXY=1
+DB_ENGINE=postgresql
+POSTGRES_DB=$APP_USER
+POSTGRES_USER=$APP_USER
+STATUS_SOURCE=sample
+ENV
+    echo "File baru dibuat dengan SECRET_KEY acak."
+else
+    echo "File sudah ada, SECRET_KEY lama dipakai."
+fi
+# Bagian alamat selalu ditulis ulang sesuai domain/IP saat ini.
+sed -i '/^DJANGO_ALLOWED_HOSTS=/d;/^DJANGO_CSRF_TRUSTED_ORIGINS=/d;/^DJANGO_SSL_REDIRECT=/d;/^DJANGO_SECURE_COOKIES=/d' "$ENV_FILE"
+if [ -n "$DOMAIN" ]; then
+    cat >> "$ENV_FILE" <<ENV
+DJANGO_ALLOWED_HOSTS=$DOMAIN,127.0.0.1,localhost
+DJANGO_CSRF_TRUSTED_ORIGINS=https://$DOMAIN
+ENV
+else
+    cat >> "$ENV_FILE" <<ENV
+DJANGO_ALLOWED_HOSTS=$SERVER_IP,127.0.0.1,localhost
+DJANGO_CSRF_TRUSTED_ORIGINS=http://$SERVER_IP
+# Sementara tanpa HTTPS. Hapus dua baris ini setelah domain dan sertifikat siap.
+DJANGO_SSL_REDIRECT=0
+DJANGO_SECURE_COOKIES=0
+ENV
+fi
+chown root:"$APP_USER" "$ENV_FILE"
+chmod 640 "$ENV_FILE"
+
+say "5/9 Memasang paket Python di $APP_DIR/.venv"
+git config --global --add safe.directory "$APP_DIR" 2>/dev/null || true
+[ -x "$APP_DIR/.venv/bin/python" ] || python3 -m venv "$APP_DIR/.venv"
+"$APP_DIR/.venv/bin/pip" install -q --upgrade pip
+"$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements-prod.txt"
+
+say "6/9 Memasang perintah bantu 'outlet23-manage' dan 'outlet23-update'"
+install -m 755 "$APP_DIR/deploy/outlet23-manage" /usr/local/bin/outlet23-manage
+install -m 755 "$APP_DIR/deploy/update.sh" /usr/local/bin/outlet23-update
+outlet23-manage migrate --noinput
+outlet23-manage setup_roles
+outlet23-manage check --deploy --fail-level ERROR
+# File statis dikumpulkan oleh root agar folder kode tetap baca-saja bagi aplikasi.
+( set -a; . "$ENV_FILE"; set +a; cd "$APP_DIR" && .venv/bin/python manage.py collectstatic --noinput -v 0 )
+
+say "7/9 Memasang layanan systemd 'outlet23' (Gunicorn)"
+install -m 644 "$APP_DIR/deploy/outlet23.service" /etc/systemd/system/outlet23.service
+systemctl daemon-reload
+systemctl enable outlet23 >/dev/null
+systemctl restart outlet23
+sleep 2
+systemctl is-active --quiet outlet23 || { journalctl -u outlet23 -n 40 --no-pager; die "Layanan outlet23 tidak mau jalan (lihat log di atas)."; }
+
+say "8/9 Mengatur Nginx dan firewall"
+SERVER_NAME="${DOMAIN:-_}"
+sed "s/__SERVER_NAME__/$SERVER_NAME/; s/__PORT__/$PORT/" "$APP_DIR/deploy/nginx-outlet23.conf" \
+    > /etc/nginx/sites-available/outlet23
+ln -sf /etc/nginx/sites-available/outlet23 /etc/nginx/sites-enabled/outlet23
+rm -f /etc/nginx/sites-enabled/default
+nginx -t
+systemctl reload nginx
+ufw allow OpenSSH >/dev/null
+ufw allow 'Nginx Full' >/dev/null
+ufw --force enable >/dev/null
+ufw status | sed 's/^/    /'
+
+say "9/9 HTTPS (Let's Encrypt)"
+if [ -z "$DOMAIN" ]; then
+    warn "Tanpa domain: HTTPS dilewati. Dashboard bisa dibuka di http://$SERVER_IP"
+else
+    DNS_IP="$(dig +short A "$DOMAIN" | tail -n1)"
+    if [ "$DNS_IP" != "$SERVER_IP" ]; then
+        warn "Domain $DOMAIN mengarah ke '${DNS_IP:-kosong}', bukan ke IP VPS ini ($SERVER_IP)."
+        warn "Atur A record di DNS dulu, tunggu beberapa menit, lalu jalankan ulang skrip ini."
+    else
+        if [ -n "$EMAIL" ]; then MAIL_ARG=(-m "$EMAIL"); else MAIL_ARG=(--register-unsafely-without-email); fi
+        certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos "${MAIL_ARG[@]}" --redirect
+        systemctl reload nginx
+        echo "Sertifikat terpasang dan diperpanjang otomatis oleh certbot.timer."
+    fi
+fi
+
+say "SELESAI"
+if [ -n "$DOMAIN" ]; then echo "Buka: https://$DOMAIN"; else echo "Buka: http://$SERVER_IP"; fi
+cat <<MSG
+
+Langkah berikutnya:
+  1. Buat akun admin pertama:   outlet23-manage createsuperuser
+  2. Cek status layanan:        systemctl status outlet23
+  3. Update setelah ada perubahan di GitHub:   outlet23-update
+MSG

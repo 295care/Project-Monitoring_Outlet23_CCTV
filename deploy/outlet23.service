@@ -1,0 +1,24 @@
+# Dashboard CMS Outlet 23 (Gunicorn). Dipasang oleh deploy/install.sh.
+[Unit]
+Description=Dashboard CMS Outlet 23 (Gunicorn)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=outlet23
+Group=outlet23
+WorkingDirectory=/srv/outlet23
+EnvironmentFile=/etc/outlet23/outlet23.env
+ExecStart=/srv/outlet23/.venv/bin/gunicorn config.wsgi:application \
+    --bind 127.0.0.1:8001 --workers 3 --timeout 60 \
+    --access-logfile - --error-logfile -
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

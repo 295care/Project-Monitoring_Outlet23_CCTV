@@ -22,7 +22,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import ChannelEvent, ChannelPoll, ChannelStatus, Site
+from .models import ChannelAlias, ChannelEvent, ChannelPoll, ChannelStatus, Site
 
 STATUS_PATH = "/ISAPI/ContentMgmt/InputProxy/channels/status"
 NAMES_PATH = "/ISAPI/ContentMgmt/InputProxy/channels"
@@ -136,6 +136,14 @@ class OneShotDigest(urllib.request.HTTPDigestAuthHandler):
             raise urllib.error.HTTPError(req.full_url, 401, "digest auth failed", headers, None)
         return super().http_error_auth_reqed(auth_header, host, req, headers)
 
+    def http_error_401(self, req, fp, code, msg, headers):
+        # Hitungan percobaan direset per permintaan, juga kalau permintaan ulang
+        # berakhir dengan error lain (mis. 404), supaya URL berikutnya tidak dianggap gagal login.
+        try:
+            return super().http_error_401(req, fp, code, msg, headers)
+        finally:
+            self.reset_retry_count()
+
 
 def _opener(base, creds):
     mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
@@ -245,6 +253,7 @@ def site_summary(site, capacity=None):
     if poll is None:
         return None
     rows = list(site.channels.all())
+    alias = aliases(site)
     up = sum(1 for r in rows if r.online)
     down = [r for r in rows if not r.online]
     return {
@@ -254,6 +263,118 @@ def site_summary(site, capacity=None):
         "up": up,
         "total": len(rows),
         "empty": max(0, (capacity or 0) - len(rows)),
-        "down": [{"ch": r.channel, "name": r.name, "detail": r.detail,
+        "down": [{"ch": r.channel, "name": alias.get(r.channel) or r.name, "detail": r.detail,
                   "since_label": timezone.localtime(r.since).strftime("%d-%m %H.%M")} for r in down],
     }
+
+
+def aliases(site):
+    return dict(ChannelAlias.objects.filter(site=site).values_list("channel", "name"))
+
+
+def channel_numbers(site):
+    """Nomor kanal yang bisa diberi nama: yang terbaca dari NVR, plus kapasitas kanal di CMS."""
+    nums = set(site.channels.values_list("channel", flat=True))
+    nums |= set(range(1, (site.channel_capacity or 0) + 1))
+    nums |= set(ChannelAlias.objects.filter(site=site).values_list("channel", flat=True))
+    return sorted(nums)
+
+
+def save_aliases(site, user, names):
+    """names: {channel: teks}. Teks kosong = hapus nama CMS (kembali ke nama dari NVR).
+
+    Hanya menyimpan di CMS. Mengembalikan daftar perubahan untuk audit log.
+    """
+    from .services import record_audit
+
+    current = aliases(site)
+    changes = {}
+    for ch, raw in names.items():
+        new = " ".join((raw or "").split())[:40]
+        old = current.get(ch, "")
+        if new == old:
+            continue
+        changes[f"CH{ch}"] = [old, new]
+        if new:
+            ChannelAlias.objects.update_or_create(site=site, channel=ch, defaults={"name": new})
+        else:
+            ChannelAlias.objects.filter(site=site, channel=ch).delete()
+    if changes:
+        desc = ", ".join(f"{k} {v[1] or '(nama NVR)'}" for k, v in changes.items())
+        record_audit(user, "channel", site, f"Nama kanal {site}: {desc}", changes)
+    return changes
+
+
+# --- Foto cuplikan (snapshot) per kanal ------------------------------------------
+# Diambil hanya saat halaman detail dibuka, lewat server (bukan langsung dari browser),
+# disimpan sebentar di cache memori lalu dibuang. Tidak ada foto yang disimpan permanen.
+
+SNAP_TTL = 15          # detik; permintaan berulang dalam rentang ini memakai foto yang sama
+SNAP_MAX = 3_000_000   # batas ukuran foto
+
+
+class SnapshotError(Exception):
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+
+def _snap_paths(channel):
+    # Sub-stream (x02) lebih kecil dan ringan untuk internet outlet; main stream (x01) sebagai cadangan.
+    return [f"/ISAPI/Streaming/channels/{channel}02/picture", f"/ISAPI/Streaming/channels/{channel}01/picture"]
+
+
+def fetch_snapshot(address, channel, creds):
+    base = f"http://{address}"
+    opener = _opener(base, creds)
+    last = None
+    for path in _snap_paths(channel):
+        try:
+            with opener.open(base + path, timeout=TIMEOUT) as r:
+                data = r.read(SNAP_MAX + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise SnapshotError("Login akun monitor ditolak NVR", 401) from e
+            if e.code == 403:
+                raise SnapshotError("Akun monitor belum punya izin Live View", 403) from e
+            last = SnapshotError(f"NVR menjawab HTTP {e.code}")
+            continue
+        except (urllib.error.URLError, OSError) as e:
+            raise SnapshotError("NVR tidak bisa dihubungi") from e
+        if len(data) > SNAP_MAX:
+            raise SnapshotError("Foto terlalu besar")
+        if not data.startswith(b"\xff\xd8"):
+            last = SnapshotError("Jawaban NVR bukan foto JPEG")
+            continue
+        return data
+    raise last or SnapshotError("Foto tidak tersedia")
+
+
+def snapshot(site, channel, creds, fetch=fetch_snapshot):
+    """Foto JPEG satu kanal, dengan cache singkat dan jeda setelah login ditolak.
+
+    Jeda login memakai ChannelPoll.retry_after yang sama dengan cek_kanal, jadi
+    berlaku untuk semua worker web dan timer sekaligus (IP server tidak dikunci NVR).
+    """
+    from django.core.cache import cache
+
+    now = timezone.now()
+    poll = ChannelPoll.objects.filter(site=site).first()
+    if poll and poll.retry_after and poll.retry_after > now:
+        raise SnapshotError("Login akun monitor ditolak NVR, dicoba lagi nanti", 401)
+    key = f"snap:{site.pk}:{channel}"
+    data = cache.get(key)
+    if data is not None:
+        return data
+    try:
+        data = fetch(site.probe_target, channel, creds)
+    except SnapshotError as e:
+        if e.status == 401:
+            if poll:
+                ChannelPoll.objects.filter(pk=poll.pk).update(retry_after=now + AUTH_PAUSE)
+            else:
+                ChannelPoll.objects.create(site=site, checked_at=now, ok=False,
+                                           error=str(e)[:200], retry_after=now + AUTH_PAUSE)
+        raise
+    cache.set(key, data, SNAP_TTL)
+    return data

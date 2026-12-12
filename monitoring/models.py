@@ -292,6 +292,7 @@ class AuditLog(models.Model):
         ("reason", "Alasan offline"),
         ("maintenance", "Maintenance"),
         ("user", "Pengguna"),
+        ("channel", "Nama kanal"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -509,3 +510,15 @@ class ChannelEvent(models.Model):
     class Meta:
         ordering = ["-started_at"]
         indexes = [models.Index(fields=["site", "-started_at"])]
+
+
+class ChannelAlias(models.Model):
+    """Nama kanal yang diberi di CMS (mis. CH1 = Kasir). Tidak mengubah apa pun di NVR."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="channel_aliases")
+    channel = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["site", "channel"]
+        constraints = [models.UniqueConstraint(fields=["site", "channel"], name="unique_site_channel_alias")]

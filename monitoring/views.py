@@ -6,10 +6,12 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
+from . import channels
 from . import history as hist
 from . import quality
 from . import status as st
@@ -183,6 +185,10 @@ def _channel_ctx(site):
     if not site.channel_check:
         return {}
     rows = list(site.channels.all())
+    alias = channels.aliases(site)
+    for r in rows:
+        r.label = alias.get(r.channel) or r.name
+        r.alias = alias.get(r.channel, "")
     used = {r.channel for r in rows}
     empty = [n for n in range(1, (site.channel_capacity or 0) + 1) if n not in used]
     return {
@@ -191,8 +197,53 @@ def _channel_ctx(site):
         "chan_rows": rows,
         "chan_up": sum(1 for r in rows if r.online),
         "chan_empty": empty,
-        "chan_events": site.channel_events.all()[:15],
+        "chan_events": [_label_event(e, alias) for e in site.channel_events.all()[:15]],
+        "chan_names": [
+            {"ch": n, "alias": alias.get(n, ""), "nvr": next((r.name for r in rows if r.channel == n), "")}
+            for n in channels.channel_numbers(site)
+        ],
     }
+
+
+@operator_required
+@never_cache
+def site_channel_snapshot(request, pk, ch):
+    """Foto cuplikan satu kanal, diambil server dari NVR (akun monitor) dan diteruskan ke browser."""
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    if not 1 <= ch <= 64 or not site.probe_target:
+        return HttpResponse(status=404)
+    creds = channels.credentials()
+    if creds is None:
+        return HttpResponse("Akun monitor NVR belum diatur di server.", status=503, content_type="text/plain; charset=utf-8")
+    try:
+        data = channels.snapshot(site, ch, creds)
+    except channels.SnapshotError as e:
+        return HttpResponse(str(e), status=e.status if e.status in (401, 403) else 502,
+                            content_type="text/plain; charset=utf-8")
+    resp = HttpResponse(data, content_type="image/jpeg")
+    resp["Cache-Control"] = "private, no-store"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+def _label_event(e, alias):
+    e.label = alias.get(e.channel) or e.name
+    return e
+
+
+@require_POST
+@operator_required
+def site_channel_names(request, pk):
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    names = {}
+    for n in channels.channel_numbers(site):
+        key = f"ch{n}"
+        if key in request.POST:
+            names[n] = request.POST.get(key, "")
+    with transaction.atomic():
+        changed = channels.save_aliases(site, request.user, names)
+    messages.success(request, f"Nama kanal {site} disimpan." if changed else "Tidak ada nama kanal yang berubah.")
+    return redirect(reverse("site_detail", args=[site.pk]) + "#kamera")
 
 
 @operator_required

@@ -69,3 +69,7 @@ class SiteValidationTests(TestCase):
     def test_live_view_url_has_no_credentials(self):
         self.assertEqual(make().live_view_url, "http://192.168.31.100/")
         self.assertEqual(make(nvr_port=8080).live_view_url, "http://192.168.31.100:8080/")
+
+    def test_live_view_url_prefers_public_probe_address(self):
+        site = make(probe_target="157.15.139.5:3881")
+        self.assertEqual(site.live_view_url, "http://157.15.139.5:3881/")

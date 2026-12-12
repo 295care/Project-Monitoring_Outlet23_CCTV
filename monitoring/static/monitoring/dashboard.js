@@ -87,7 +87,7 @@
     return el("td", null, [el("div", { cls: "actions" }, items)]);
   }
 
-  function chanCell(c) {
+  function chanCell(c, url, name) {
     if (!c.ok) return el("td", null, [el("span", { cls: "m warn small", text: "gagal baca" }), el("div", { cls: "tiny muted", text: c.error })]);
     var bar = el("span", { cls: "bar" });
     for (var i = 0; i < c.up; i++) bar.appendChild(el("i"));
@@ -96,14 +96,37 @@
     var lvl = c.down.length === 0 ? "ok" : (c.up === 0 ? "bad" : "warn");
     var note = c.down.length === 0 ? "semua normal · " + c.checked_label
       : c.down.map(function (d) { return "CH" + d.ch + (d.name ? " " + d.name : ""); }).join(", ") + " mati";
-    return el("td", null, [
+    var kids = [
       el("span", { cls: "chan " + lvl }, [bar, el("b", { text: c.up + "/" + c.total })]),
       el("div", { cls: "tiny muted", text: note })
-    ]);
+    ];
+    if (url) {
+      kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat foto kamera"]));
+      return el("td", null, [el("a", { cls: "chan-link", href: url + "#kamera", title: "Buka foto dan status kamera " + name }, kids)]);
+    }
+    return el("td", null, kids);
+  }
+
+  function siteUrl(s) {
+    return data.can_note && window.SITE_URL ? window.SITE_URL.replace("/0/", "/" + s.pk + "/") : null;
+  }
+
+  function camIcon() {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "12"); svg.setAttribute("height", "12"); svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true");
+    var a = document.createElementNS(ns, "path");
+    a.setAttribute("d", "M23 7l-7 5 7 5V7z");
+    var b = document.createElementNS(ns, "rect");
+    b.setAttribute("x", "1"); b.setAttribute("y", "5"); b.setAttribute("width", "15"); b.setAttribute("height", "14"); b.setAttribute("rx", "2");
+    svg.appendChild(a); svg.appendChild(b);
+    return svg;
   }
 
   function camCell(s) {
-    if (s.chan) return chanCell(s.chan);
+    if (s.chan) return chanCell(s.chan, siteUrl(s), s.name);
     if (s.cams === null) return el("td", null, [el("span", { cls: "m faint", text: "—" }), el("div", { cls: "tiny muted", text: "belum diisi" })]);
     var txt = s.cap ? s.cams + "/" + s.cap : String(s.cams);
     return el("td", null, [
@@ -138,7 +161,7 @@
 
   function row(s, th) {
     var name = el("th", { scope: "row" }, [
-      el("div", null, [s.name, issueBadges(s)]),
+      el("div", null, [siteUrl(s) ? el("a", { cls: "site-link", href: siteUrl(s), title: "Buka detail site " + s.name, text: s.name }) : s.name, issueBadges(s)]),
       el("div", { cls: "m tiny muted", style: "font-weight:400", text: s.site_id + " · " + s.target })
     ]);
     var sn = el("td", null, [el("span", { cls: "m small" + (s.sn ? "" : " warn"), text: s.sn || "belum diisi" })]);

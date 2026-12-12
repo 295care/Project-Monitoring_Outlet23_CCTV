@@ -1,0 +1,16 @@
+# Rekam kejadian offline dari Prometheus untuk menu History. Dijalankan oleh outlet23-catat.timer.
+[Unit]
+Description=Dashboard CMS Outlet 23: catat_offline
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=outlet23
+Group=outlet23
+WorkingDirectory=/srv/outlet23
+EnvironmentFile=/etc/outlet23/outlet23.env
+ExecStart=/srv/outlet23/.venv/bin/python /srv/outlet23/manage.py catat_offline --quiet
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

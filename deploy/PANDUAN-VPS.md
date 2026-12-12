@@ -176,10 +176,41 @@ Subdomain bisa diganti kapan saja. Data, akun, dan SECRET_KEY tidak berubah.
 | `502 Bad Gateway` | Layanan `outlet23` mati | `journalctl -u outlet23 -n 50 --no-pager`, kirim isinya ke Claude |
 | Tidak bisa login lewat `http://IP` | Cookie aman butuh HTTPS | Skrip sudah mematikannya untuk mode IP; pastikan skrip dijalankan tanpa domain |
 
-## Tahap berikutnya (belum sekarang)
+## Sambungkan ke Prometheus (di server yang sama)
 
-1. **Akses Prometheus** dari VPS ini ke VPS NOC lewat WireGuard atau izin per IP,
-   lalu uji `outlet23-manage cek_prometheus`.
-2. **Impor data site asli** dengan `outlet23-manage import_sites`.
-3. **Jadwal `catat_offline` tiap 5 menit** (systemd timer atau cron).
-4. Ganti `STATUS_SOURCE=prometheus` di `/etc/outlet23/outlet23.env`.
+Jika Prometheus jalan di VPS yang sama (mis. VPS NOC), tambahkan ke
+`/etc/outlet23/outlet23.env` (ganti baris `STATUS_SOURCE=sample`):
+
+```
+STATUS_SOURCE=prometheus
+PROMETHEUS_URL=http://127.0.0.1:9090
+PROMETHEUS_JOB_SELECTOR='job="cctv-nvr"'
+PROMETHEUS_ALERT_NAMES=CCTVWebTidakMerespons
+PROMETHEUS_GROUP_LABEL=monitor_mode
+```
+
+Lalu:
+
+```bash
+outlet23-manage cek_prometheus                                   # uji baca-saja
+bash /srv/outlet23/deploy/install.sh cms.domainanda.com          # aktifkan jadwal catat_offline dan restart
+systemctl list-timers outlet23-catat.timer                       # cek jadwal
+```
+
+`catat_offline` jalan tiap 5 menit lewat systemd timer `outlet23-catat.timer`
+(log: `journalctl -u outlet23-catat -n 50 --no-pager`).
+
+## Impor data site asli
+
+1. Ekspor sheet outlet ke CSV (kolom lihat README bagian "Impor data asli").
+2. Salin ke VPS, misalnya `/root/outlet23.csv` (jangan lewat GitHub atau chat).
+3. Simulasi lalu simpan:
+
+   ```bash
+   outlet23-manage import_sites /root/outlet23.csv            # simulasi
+   outlet23-manage import_sites /root/outlet23.csv --commit   # simpan
+   outlet23-manage catat_offline --hari 15                    # isi riwayat 15 hari ke belakang
+   ```
+
+   File harus bisa dibaca user `outlet23`: `chmod 644 /root/outlet23.csv` dan
+   `chmod 711 /root`, atau simpan di `/tmp`.

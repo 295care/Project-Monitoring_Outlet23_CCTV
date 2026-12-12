@@ -1,0 +1,11 @@
+# Jalankan catat_offline tiap 5 menit (hanya aktif jika STATUS_SOURCE=prometheus).
+[Unit]
+Description=Dashboard CMS Outlet 23: catat_offline tiap 5 menit
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:0/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target

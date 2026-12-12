@@ -11,7 +11,7 @@ Group=outlet23
 WorkingDirectory=/srv/outlet23
 EnvironmentFile=/etc/outlet23/outlet23.env
 ExecStart=/srv/outlet23/.venv/bin/gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8001 --workers 3 --timeout 60 \
+    --bind 127.0.0.1:${OUTLET23_PORT} --workers 2 --timeout 60 \
     --access-logfile - --error-logfile -
 Restart=on-failure
 RestartSec=5

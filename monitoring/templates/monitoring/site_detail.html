@@ -68,36 +68,63 @@
   </section>
   <aside>
     {% if not site.is_archived %}
-    <div class="box" id="maintenance">
-      <h2 class="panel-title">Catat maintenance</h2>
-      {% include "monitoring/_maintenance_form.html" %}
-      <p class="tiny" style="margin:8px 0 0"><a href="{% url 'history_site' site.pk %}">Lihat History site ini →</a></p>
-    </div>
-    <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f box" novalidate id="ganti-nvr">
-      {% csrf_token %}
-      <h2 class="panel-title">Catat pergantian NVR</h2>
-      <p class="help" style="margin:0">Dipakai saat NVR diganti, misalnya kamera ditambah melebihi kapasitas kanal. SN lama masuk riwayat.</p>
-      {% include "monitoring/_field.html" with field=swap_form.sn %}
-      <div class="row">
-        {% include "monitoring/_field.html" with field=swap_form.channel_capacity %}
-        {% include "monitoring/_field.html" with field=swap_form.camera_count %}
+    <div class="box">
+      <h2 class="panel-title">Tindakan</h2>
+      <div class="actions">
+        <button type="button" class="btn" data-dialog="maintenance">Catat maintenance</button>
+        <button type="button" class="btn" data-dialog="ganti-nvr">Ganti NVR</button>
+        {% if user_is_admin %}<button type="button" class="btn danger" data-dialog="tutup">Tutup permanen</button>{% endif %}
       </div>
-      {% include "monitoring/_field.html" with field=swap_form.reason %}
-      {% include "monitoring/_field.html" with field=swap_form.note %}
-      <button class="btn primary" type="submit">Simpan pergantian</button>
-    </form>
+      <p class="tiny" style="margin:10px 0 0"><a href="{% url 'history_site' site.pk %}">Lihat History site ini →</a></p>
+    </div>
+    {% include "monitoring/_maintenance_form.html" %}
+    <dialog class="modal" id="ganti-nvr" aria-labelledby="ganti-nvr-title"{% if swap_form.errors %} data-open{% endif %}>
+      <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f" novalidate>
+        {% csrf_token %}
+        <div class="mh">
+          <h2 id="ganti-nvr-title" class="mt">Catat pergantian NVR</h2>
+          <p class="small muted" style="margin:4px 0 0">{{ site.name }} · R{{ site.router_number }} · SN sekarang <span class="m">{{ site.nvr_sn|default:"belum diisi" }}</span></p>
+          <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+        </div>
+        <div class="mb">
+          <p class="help" style="margin:0">Dipakai saat NVR diganti, misalnya kamera ditambah melebihi kapasitas kanal. SN lama masuk riwayat.</p>
+          {% include "monitoring/_field.html" with field=swap_form.sn %}
+          <div class="row">
+            {% include "monitoring/_field.html" with field=swap_form.channel_capacity %}
+            {% include "monitoring/_field.html" with field=swap_form.camera_count %}
+          </div>
+          {% include "monitoring/_field.html" with field=swap_form.reason %}
+          {% include "monitoring/_field.html" with field=swap_form.note %}
+        </div>
+        <div class="mf">
+          <button type="button" class="btn" data-close>Batal</button>
+          <button class="btn primary" type="submit">Simpan pergantian</button>
+        </div>
+      </form>
+    </dialog>
     {% if user_is_admin %}
-    <form method="post" action="{% url 'site_close' site.pk %}" class="f box" novalidate id="tutup">
-      {% csrf_token %}
-      <h2 class="panel-title">Tutup permanen</h2>
-      <p class="help" style="margin:0">Untuk outlet yang sudah berhenti beroperasi. Site keluar dari target Prometheus dan tidak dihitung di dashboard. SN NVR, riwayat, dan catatan tetap tersimpan di tab Arsip dan bisa dipulihkan.</p>
-      {% if close_form.non_field_errors %}{{ close_form.non_field_errors }}{% endif %}
-      {% include "monitoring/_field.html" with field=close_form.reason %}
-      {% include "monitoring/_field.html" with field=close_form.closed_on %}
-      {% include "monitoring/_field.html" with field=close_form.note %}
-      {% include "monitoring/_field.html" with field=close_form.confirm %}
-      <button class="btn danger" type="submit">Tutup permanen</button>
-    </form>
+    <dialog class="modal danger" id="tutup" aria-labelledby="tutup-title"{% if close_form.errors %} data-open{% endif %}>
+      <form method="post" action="{% url 'site_close' site.pk %}" class="f" novalidate>
+        {% csrf_token %}
+        <div class="mh">
+          <h2 id="tutup-title" class="mt">Tutup permanen {{ site.name }}?</h2>
+          <p class="small muted" style="margin:4px 0 0">R{{ site.router_number }} · {{ site.site_id }}</p>
+          <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+        </div>
+        <div class="mb">
+          <p class="warnbox">Site keluar dari target Prometheus dan tidak dihitung di dashboard. SN NVR, riwayat, dan catatan tetap tersimpan di tab Arsip dan bisa dipulihkan.</p>
+          {% if close_form.non_field_errors %}{{ close_form.non_field_errors }}{% endif %}
+          {% include "monitoring/_field.html" with field=close_form.reason %}
+          {% include "monitoring/_field.html" with field=close_form.closed_on %}
+          {% include "monitoring/_field.html" with field=close_form.note %}
+          {% include "monitoring/_field.html" with field=close_form.confirm %}
+        </div>
+        <div class="mf">
+          <button type="button" class="btn" data-close>Batal</button>
+          <button class="btn danger solid" type="submit">Ya, tutup permanen</button>
+        </div>
+      </form>
+    </dialog>
     {% endif %}
     {% endif %}
     {% if user_is_admin and can_delete %}

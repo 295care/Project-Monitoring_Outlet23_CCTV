@@ -208,7 +208,7 @@ def site_maintenance(request, pk):
             record_maintenance(site, request.user, d["done_at"], d["kind"], d["technician"], d["note"], d["event"])
         messages.success(request, f"Maintenance {site} dicatat.")
         nxt = request.POST.get("next", "")
-        if nxt.startswith("/history/"):
+        if nxt.startswith(("/history/", "/sites/")) and "//" not in nxt:
             return redirect(nxt)
         return redirect("site_detail", pk=site.pk)
     return render(request, "monitoring/site_detail.html", _detail_ctx(request, site, maint_form=form), status=400)

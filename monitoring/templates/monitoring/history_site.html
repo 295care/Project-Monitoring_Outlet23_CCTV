@@ -10,7 +10,7 @@
       {% elif current %}status sekarang {% if current.status == "online" %}<span class="st-on">ONLINE</span>{% elif current.status == "offline" %}<span class="st-off">OFFLINE</span>{% elif current.status == "inactive" %}<span class="st-ina">NONAKTIF</span>{% else %}<span class="st-unk">BELUM TERVERIFIKASI</span>{% endif %}{% endif %}</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    {% if user_is_operator and maint_form %}<a class="btn primary" href="#catat-maintenance" onclick="document.getElementById('catat-maintenance').open=true">+ Catat maintenance</a>{% endif %}
+    {% if user_is_operator and maint_form %}<button type="button" class="btn primary" data-dialog="catat-maintenance">+ Catat maintenance</button>{% endif %}
     <a class="btn" href="?p={{ period.kind }}&d={{ period.start.isoformat }}&csv=1">⬇ Export CSV</a>
   </div>
 </div>
@@ -69,9 +69,6 @@
 </div>
 
 {% if user_is_operator and maint_form %}
-<details class="box" id="catat-maintenance"{% if maint_form.errors %} open{% endif %}>
-  <summary class="panel-title" style="cursor:pointer">Catat maintenance</summary>
-  {% include "monitoring/_maintenance_form.html" with next_url=request.get_full_path %}
-</details>
+{% include "monitoring/_maintenance_form.html" with next_url=request.get_full_path dialog_id="catat-maintenance" %}
 {% endif %}
 {% endblock %}

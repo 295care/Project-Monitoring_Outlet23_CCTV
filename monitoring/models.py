@@ -128,7 +128,13 @@ class Site(models.Model):
 
     @property
     def live_view_url(self):
-        """Alamat web NVR tanpa kredensial. Operator login di halaman NVR."""
+        """Alamat web NVR tanpa kredensial. Operator login di halaman NVR.
+
+        Memakai alamat publik (alamat probe, IP publik:port) agar bisa dibuka dari luar
+        jaringan outlet. IP lokal NVR hanya dipakai jika alamat probe belum diisi.
+        """
+        if self.probe_target:
+            return f"http://{self.probe_target}/"
         port = "" if self.nvr_port == 80 else f":{self.nvr_port}"
         return f"http://{self.nvr_host}{port}/"
 

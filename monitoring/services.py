@@ -5,7 +5,7 @@ from collections import Counter
 from django.conf import settings
 from django.utils import timezone
 
-from . import quality
+from . import channels, quality
 from . import status as st
 from .models import AuditLog, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 
@@ -144,6 +144,7 @@ def dashboard_payload(now=None, user=None):
             "cap": site.channel_capacity,
             "near_full": site.is_near_full,
             "live_view_url": site.live_view_url if status == st.ONLINE else None,
+            "chan": channels.site_summary(site, site.channel_capacity) if status == st.ONLINE else None,
         })
 
     active_total = sum(counts[k] for k in (st.ONLINE, st.OFFLINE, st.KNOWN, st.UNKNOWN))

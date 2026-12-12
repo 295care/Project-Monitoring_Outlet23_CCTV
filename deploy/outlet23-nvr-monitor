@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Simpan akun lihat-saja NVR (untuk uji coba kamera per kanal) di server, lalu uji.
+# Password diketik sendiri di sini, tidak tampil di layar, dan tidak masuk database.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo outlet23-nvr-monitor"; exit 1; }
+FILE=/etc/outlet23/nvr-monitor.env
+read -r -p "Nama akun di NVR [monitor]: " U; U=${U:-monitor}
+read -r -s -p "Password akun $U (tidak tampil saat diketik): " P; echo
+read -r -s -p "Ketik ulang password: " P2; echo
+[ -n "$P" ] || { echo "Password kosong, dibatalkan."; exit 1; }
+[ "$P" = "$P2" ] || { echo "Password tidak sama, dibatalkan."; exit 1; }
+case "$P$U" in *"'"*|*$'\n'*) echo "Password tidak boleh berisi tanda kutip tunggal."; exit 1;; esac
+umask 077
+printf "NVR_MONITOR_USER='%s'\nNVR_MONITOR_PASSWORD='%s'\n" "$U" "$P" > "$FILE"
+chown root:outlet23 "$FILE"; chmod 640 "$FILE"
+unset P P2
+echo "Tersimpan di $FILE (hanya bisa dibaca root dan layanan outlet23)."
+echo "Menguji ke NVR uji coba..."
+cd /srv/outlet23
+runuser -u outlet23 -- /bin/sh -c '
+    set -a; . /etc/outlet23/outlet23.env; . /etc/outlet23/nvr-monitor.env; set +a
+    exec /srv/outlet23/.venv/bin/python /srv/outlet23/manage.py cek_kanal
+' || true
+systemctl enable --now outlet23-kanal.timer >/dev/null 2>&1 || true
+echo "Jadwal cek tiap 5 menit: aktif."

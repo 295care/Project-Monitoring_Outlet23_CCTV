@@ -19,7 +19,7 @@ class SiteForm(forms.ModelForm):
         model = Site
         fields = [
             "name", "router_number", "nvr_host", "nvr_port", "probe_target", "nvr_sn",
-            "camera_count", "channel_capacity", "is_active", "inactive_reason", "notes",
+            "camera_count", "channel_capacity", "is_active", "inactive_reason", "notes", "channel_check",
         ]
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "Contoh: Outlet Mawar", "maxlength": 80}),

@@ -15,7 +15,7 @@ from . import quality
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
 from .forms import CloseSiteForm, MaintenanceForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
-from .models import REVIEW_DAY_CHOICES, AuditLog, NvrRecord, OfflineReason, Site, UserSecurity
+from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, NvrRecord, OfflineReason, Site, UserSecurity
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
@@ -174,6 +174,24 @@ def _detail_ctx(request, site, swap_form=None, close_form=None, maint_form=None)
         "close_form": close_form or CloseSiteForm(initial={"closed_on": timezone.localdate()}),
         "can_delete": not site.has_history(),
         "audit": AuditLog.objects.filter(site=site).select_related("user")[:20],
+        **_channel_ctx(site),
+    }
+
+
+def _channel_ctx(site):
+    """Uji coba kamera per kanal: kotak per kanal + riwayat kamera mati."""
+    if not site.channel_check:
+        return {}
+    rows = list(site.channels.all())
+    used = {r.channel for r in rows}
+    empty = [n for n in range(1, (site.channel_capacity or 0) + 1) if n not in used]
+    return {
+        "chan_on": True,
+        "chan_poll": ChannelPoll.objects.filter(site=site).first(),
+        "chan_rows": rows,
+        "chan_up": sum(1 for r in rows if r.online),
+        "chan_empty": empty,
+        "chan_events": site.channel_events.all()[:15],
     }
 
 

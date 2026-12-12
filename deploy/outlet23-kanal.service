@@ -1,0 +1,18 @@
+# Uji coba status kamera per kanal (baca-saja ke NVR Hikvision). Dijalankan oleh outlet23-kanal.timer.
+[Unit]
+Description=Dashboard CMS Outlet 23: cek_kanal
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=outlet23
+Group=outlet23
+WorkingDirectory=/srv/outlet23
+EnvironmentFile=/etc/outlet23/outlet23.env
+# Akun lihat-saja NVR hanya dibaca layanan ini, bukan website.
+EnvironmentFile=-/etc/outlet23/nvr-monitor.env
+ExecStart=/srv/outlet23/.venv/bin/python /srv/outlet23/manage.py cek_kanal --quiet
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

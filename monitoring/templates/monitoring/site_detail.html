@@ -28,6 +28,40 @@
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>
+    {% if chan_on %}
+    <div class="box" id="kamera">
+      <div class="chan-head">
+        <h2 class="panel-title">Kamera per kanal <span class="tiny muted" style="text-transform:none;letter-spacing:0">uji coba</span></h2>
+        {% if chan_poll %}
+          {% if chan_poll.ok %}<span class="chan {% if chan_up == chan_rows|length %}ok{% elif chan_up == 0 %}bad{% else %}warn{% endif %}"><span class="bar">{% for r in chan_rows %}<i class="{% if not r.online %}d{% endif %}"></i>{% endfor %}{% for n in chan_empty %}<i class="e"></i>{% endfor %}</span> <b>{{ chan_up }}/{{ chan_rows|length }} kamera aktif</b></span>{% endif %}
+          <span class="tiny muted">dicek {{ chan_poll.checked_at|date:"H.i" }} WIB</span>
+        {% endif %}
+      </div>
+      {% if not chan_poll %}
+        <p class="small muted" style="margin:10px 0 0">Belum pernah dibaca. Pastikan akun <span class="m">monitor</span> sudah dibuat di NVR dan diatur di server (<span class="m">sudo outlet23-nvr-monitor</span>).</p>
+      {% elif not chan_poll.ok %}
+        <p class="small warn" style="margin:10px 0 0">Gagal membaca NVR: {{ chan_poll.error }}{% if chan_poll.retry_after %}. Dicoba lagi setelah {{ chan_poll.retry_after|date:"H.i" }} supaya IP server tidak dikunci NVR.{% endif %}</p>
+      {% endif %}
+      {% if chan_rows or chan_empty %}
+      <div class="chan-grid">
+        {% for r in chan_rows %}
+        <div class="cam {% if r.online %}ok{% else %}down{% endif %}">
+          <div class="t"><b class="m">CH{{ r.channel }}</b><span>{{ r.name|default:"—" }}</span></div>
+          <div class="s">{% if r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
+          <div class="tiny faint m">{{ r.camera_ip|default:"" }}{% if r.protocol %} · {{ r.protocol }}{% endif %}</div>
+        </div>
+        {% endfor %}
+        {% for n in chan_empty %}<div class="cam empty"><div class="t"><b class="m">CH{{ n }}</b><span>—</span></div><div class="s">Kanal kosong</div></div>{% endfor %}
+      </div>
+      {% endif %}
+      {% if chan_events %}
+      <h3 class="cap" style="margin:14px 0 4px">Riwayat kamera mati</h3>
+      <ul class="list">
+        {% for e in chan_events %}<li><span>CH{{ e.channel }} {{ e.name }} · {{ e.detail|default:"tidak terhubung" }}</span><span class="m small {% if not e.ended_at %}bad{% else %}muted{% endif %}">{{ e.started_at|date:"d M H.i" }}{% if e.ended_at %}–{{ e.ended_at|date:"H.i" }}{% else %} · masih mati{% endif %}</span></li>{% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endif %}
     <div class="box" id="riwayat">
       <h2 class="panel-title">Riwayat NVR</h2>
       <div class="tablewrap" style="margin-top:8px">

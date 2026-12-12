@@ -67,6 +67,11 @@ class Site(models.Model):
     )
     inactive_reason = models.CharField("Alasan nonaktif", max_length=120, blank=True)
     notes = models.CharField("Keterangan", max_length=200, blank=True)
+    channel_check = models.BooleanField(
+        "Pantau kamera per kanal", default=False,
+        help_text="Uji coba: server membaca status tiap kanal dari NVR Hikvision tiap 5 menit "
+                  "memakai akun lihat-saja 'monitor' di NVR.",
+    )
     source = models.CharField(
         "Asal data", max_length=10, default="manual",
         choices=[("manual", "Tambah manual"), ("import", "Impor sheet")],
@@ -460,3 +465,47 @@ class UserSecurity(models.Model):
     def for_user(cls, user):
         obj, _ = cls.objects.get_or_create(user=user)
         return obj
+
+
+class ChannelPoll(models.Model):
+    """Hasil baca terakhir status kanal satu NVR (uji coba kamera per kanal)."""
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="channel_poll")
+    checked_at = models.DateTimeField()
+    ok = models.BooleanField(default=False)
+    error = models.CharField(max_length=200, blank=True)
+    # Setelah login ditolak NVR, jeda dulu supaya IP server tidak dikunci NVR.
+    retry_after = models.DateTimeField(null=True, blank=True)
+
+
+class ChannelStatus(models.Model):
+    """Status terakhir satu kanal kamera di NVR."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="channels")
+    channel = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=80, blank=True)
+    camera_ip = models.CharField(max_length=60, blank=True)
+    protocol = models.CharField(max_length=20, blank=True)
+    online = models.BooleanField(default=False)
+    detail = models.CharField(max_length=40, blank=True)
+    since = models.DateTimeField(help_text="Sejak kapan status online/mati ini berlaku.")
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["site", "channel"]
+        constraints = [models.UniqueConstraint(fields=["site", "channel"], name="unique_site_channel")]
+
+
+class ChannelEvent(models.Model):
+    """Riwayat kamera mati per kanal."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="channel_events")
+    channel = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=80, blank=True)
+    detail = models.CharField(max_length=40, blank=True)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [models.Index(fields=["site", "-started_at"])]

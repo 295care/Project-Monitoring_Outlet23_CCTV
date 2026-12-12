@@ -19,6 +19,10 @@
       <span class="muted small">CMS Outlet 23</span>
     </div>
     {% block hdrstatus %}{% endblock %}
+    <button type="button" class="hamb" id="hamb" aria-controls="hdr-menu" aria-expanded="false" aria-label="Buka menu">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="hdr-menu" id="hdr-menu">
     <nav class="nav" aria-label="Menu utama">
       {% if nav == "dashboard" %}<span aria-current="page">Dashboard</span>{% else %}<a href="{% url 'dashboard' %}">Dashboard</a>{% endif %}
       {% if user_is_operator %}{% if nav == "sites" %}<span aria-current="page">Kelola Site</span>{% else %}<a href="{% url 'site_list' %}">Kelola Site</a>{% endif %}{% endif %}
@@ -32,6 +36,7 @@
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="linkbtn" type="submit">Keluar</button></form>
     </span>
     {% endif %}
+    </div>
   </div>
 </header>
 {% endblock %}
@@ -43,6 +48,7 @@
 <script src="{% asset 'monitoring/menu.js' %}"></script>
 <script src="{% asset 'monitoring/modal.js' %}"></script>
 <script src="{% asset 'monitoring/password.js' %}"></script>
+<script src="{% asset 'monitoring/mobile.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

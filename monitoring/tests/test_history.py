@@ -210,6 +210,8 @@ class HistoryViewTests(TestCase):
         r = self.client.get(reverse("site_detail", args=[self.site.pk]))
         self.assertContains(r, 'data-dialog="maintenance"')
         self.assertContains(r, '<dialog class="modal" id="ganti-nvr"')
+        self.assertContains(r, 'id="hamb"')
+        self.assertContains(r, "monitoring/mobile")
 
     def test_future_date_and_foreign_event_rejected(self):
         self.client.force_login(self.operator)

@@ -29,6 +29,9 @@ NAMES_XML = """<InputProxyChannelList xmlns="http://www.hikvision.com/ver20/XMLS
 <InputProxyChannel><id>2</id><name>Gudang</name></InputProxyChannel></InputProxyChannelList>"""
 
 
+JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64 + b"\xff\xd9"
+
+
 class FakeNvr(BaseHTTPRequestHandler):
     """NVR tiruan dengan Digest auth MD5 seperti Hikvision."""
     realm, nonce, user, password = "nvrtest", "abc123", "monitor", "Rahasia-123"
@@ -43,6 +46,7 @@ class FakeNvr(BaseHTTPRequestHandler):
         self.end_headers()
 
     attempts = 0
+    picture_forbidden = False
 
     def do_GET(self):
         auth = self.headers.get("Authorization", "")
@@ -57,9 +61,23 @@ class FakeNvr(BaseHTTPRequestHandler):
         want = hashlib.md5(f"{ha1}:{self.nonce}:{parts['nc']}:{parts['cnonce']}:auth:{ha2}".encode()).hexdigest()
         if parts.get("username") != self.user or parts.get("response") != want:
             return self._challenge()
-        body = (STATUS_XML if self.path.endswith("/status") else NAMES_XML).encode()
+        ctype = "application/xml"
+        if "/picture" in self.path:
+            if self.picture_forbidden:
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if "/channels/102/" in self.path:  # sub-stream tidak ada, harus jatuh ke 101
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body, ctype = JPEG, "image/jpeg"
+        else:
+            body = (STATUS_XML if self.path.endswith("/status") else NAMES_XML).encode()
         self.send_response(200)
-        self.send_header("Content-Type", "application/xml")
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -160,3 +178,128 @@ class SaveAndViewTests(TestCase):
         self.assertContains(r, "1/2 kamera aktif")
         self.assertContains(r, "Gudang")
         self.assertNotContains(r, "Rahasia")
+
+
+class AliasTests(TestCase):
+    def setUp(self):
+        self.site = Site.objects.create(site_id="S23-002", name="Seyegan", router_number=2,
+                                        nvr_host="192.168.32.100", probe_target="203.0.113.10:3882",
+                                        channel_capacity=4, channel_check=True)
+        channels.save_result(self.site, channels.PollResult(ok=True, channels=[
+            channels.Channel(1, True, "connect", "192.168.32.61", "HIKVISION", "IP Camera1"),
+            channels.Channel(2, False, "offline", "192.168.32.62", "ONVIF", "IP Camera2"),
+        ]))
+        self.op = User.objects.create_user("op2", password="x-pass-12345")
+        self.op.groups.add(Group.objects.get(name=OPERATOR))
+
+    def test_operator_renames_channels_and_audit_logged(self):
+        from monitoring.models import AuditLog, ChannelAlias
+        self.client.force_login(self.op)
+        url = reverse("site_channel_names", args=[self.site.pk])
+        r = self.client.post(url, {"ch1": "Kasir", "ch2": "  Gudang   belakang ", "ch3": "", "ch4": "Parkir"})
+        self.assertRedirects(r, reverse("site_detail", args=[self.site.pk]) + "#kamera", fetch_redirect_response=False)
+        self.assertEqual(channels.aliases(self.site), {1: "Kasir", 2: "Gudang belakang", 4: "Parkir"})
+        log = AuditLog.objects.get(action="channel")
+        self.assertIn("CH1 Kasir", log.summary)
+        page = self.client.get(reverse("site_detail", args=[self.site.pk]))
+        self.assertContains(page, "Gudang belakang")
+        self.assertContains(page, 'placeholder="IP Camera1"')
+        self.assertEqual(channels.site_summary(self.site, 4)["down"][0]["name"], "Gudang belakang")
+        # Kosongkan = kembali ke nama NVR
+        self.client.post(url, {"ch1": "", "ch2": "Gudang belakang", "ch4": "Parkir"})
+        self.assertFalse(ChannelAlias.objects.filter(site=self.site, channel=1).exists())
+        self.assertEqual(AuditLog.objects.filter(action="channel").count(), 2)
+
+    def test_nvr_poll_keeps_alias(self):
+        channels.save_aliases(self.site, None, {1: "Kasir"})
+        channels.save_result(self.site, channels.PollResult(ok=True, channels=[
+            channels.Channel(1, True, "connect", "192.168.32.61", "HIKVISION", "IP Camera1")]))
+        self.assertEqual(channels.aliases(self.site), {1: "Kasir"})
+
+    def test_viewer_cannot_rename(self):
+        from monitoring.roles import VIEWER
+        v = User.objects.create_user("vw2", password="x-pass-12345")
+        v.groups.add(Group.objects.get(name=VIEWER))
+        self.client.force_login(v)
+        r = self.client.post(reverse("site_channel_names", args=[self.site.pk]), {"ch1": "X"})
+        self.assertEqual(r.status_code, 403)
+
+
+class SnapshotTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.srv = HTTPServer(("127.0.0.1", 0), FakeNvr)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.addr = f"127.0.0.1:{cls.srv.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        super().tearDownClass()
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        FakeNvr.picture_forbidden = False
+        self.site = Site.objects.create(site_id="S23-003", name="Wiyung", router_number=137,
+                                        nvr_host="192.168.37.100", probe_target=self.addr,
+                                        channel_capacity=4, channel_check=True)
+        self.op = User.objects.create_user("op3", password="x-pass-12345")
+        self.op.groups.add(Group.objects.get(name=OPERATOR))
+        self.url = reverse("site_channel_snapshot", args=[self.site.pk, 1])
+        self.env = mock.patch.dict("os.environ", {"NVR_MONITOR_USER": "monitor", "NVR_MONITOR_PASSWORD": "Rahasia-123"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def test_fetch_falls_back_to_main_stream(self):
+        data = channels.fetch_snapshot(self.addr, 1, ("monitor", "Rahasia-123"))
+        self.assertEqual(data, JPEG)
+
+    def test_operator_gets_jpeg_and_it_is_cached_briefly(self):
+        self.client.force_login(self.op)
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", r["Cache-Control"])
+        self.assertEqual(r.content, JPEG)
+        FakeNvr.attempts = 0
+        self.client.get(self.url)
+        self.assertEqual(FakeNvr.attempts, 0)  # dari cache, NVR tidak ditanya lagi
+
+    def test_no_live_view_permission(self):
+        FakeNvr.picture_forbidden = True
+        self.client.force_login(self.op)
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("Live View", r.content.decode())
+
+    def test_wrong_password_pauses_all_requests(self):
+        self.client.force_login(self.op)
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_PASSWORD": "salah"}):
+            FakeNvr.attempts = 0
+            self.assertEqual(self.client.get(self.url).status_code, 401)
+            self.assertEqual(FakeNvr.attempts, 1)
+            self.assertEqual(self.client.get(reverse("site_channel_snapshot", args=[self.site.pk, 2])).status_code, 401)
+            self.assertEqual(FakeNvr.attempts, 1)  # dijeda, tidak mencoba login lagi
+        self.assertGreater(ChannelPoll.objects.get(site=self.site).retry_after, timezone.now())
+
+    def test_no_credentials_configured(self):
+        self.client.force_login(self.op)
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_PASSWORD": ""}):
+            self.assertEqual(self.client.get(self.url).status_code, 503)
+
+    def test_viewer_and_anonymous_blocked(self):
+        from monitoring.roles import VIEWER
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 302)
+        v = User.objects.create_user("vw3", password="x-pass-12345")
+        v.groups.add(Group.objects.get(name=VIEWER))
+        self.client.force_login(v)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_only_pilot_sites(self):
+        self.site.channel_check = False
+        self.site.save()
+        self.client.force_login(self.op)
+        self.assertEqual(self.client.get(self.url).status_code, 404)

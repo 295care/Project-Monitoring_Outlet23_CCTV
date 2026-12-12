@@ -1,5 +1,7 @@
 {% extends "monitoring/base.html" %}
+{% load assets %}
 {% block title %}{{ site }}{% endblock %}
+{% block scripts %}<script src="{% asset 'monitoring/snapshot.js' %}"></script>{% endblock %}
 {% block content %}
 <div class="topline">
   <div>
@@ -36,6 +38,10 @@
           {% if chan_poll.ok %}<span class="chan {% if chan_up == chan_rows|length %}ok{% elif chan_up == 0 %}bad{% else %}warn{% endif %}"><span class="bar">{% for r in chan_rows %}<i class="{% if not r.online %}d{% endif %}"></i>{% endfor %}{% for n in chan_empty %}<i class="e"></i>{% endfor %}</span> <b>{{ chan_up }}/{{ chan_rows|length }} kamera aktif</b></span>{% endif %}
           <span class="tiny muted">dicek {{ chan_poll.checked_at|date:"H.i" }} WIB</span>
         {% endif %}
+        <span class="chan-tools">
+          {% if chan_up %}<label class="check small"><input type="checkbox" id="snap-auto"> Perbarui foto tiap 10 detik</label>{% endif %}
+          {% if chan_names and not site.is_archived %}<button type="button" class="btn small" data-dialog="nama-kanal">✎ Ubah nama kanal</button>{% endif %}
+        </span>
       </div>
       {% if not chan_poll %}
         <p class="small muted" style="margin:10px 0 0">Belum pernah dibaca. Pastikan akun <span class="m">monitor</span> sudah dibuat di NVR dan diatur di server (<span class="m">sudo outlet23-nvr-monitor</span>).</p>
@@ -46,7 +52,9 @@
       <div class="chan-grid">
         {% for r in chan_rows %}
         <div class="cam {% if r.online %}ok{% else %}down{% endif %}">
-          <div class="t"><b class="m">CH{{ r.channel }}</b><span>{{ r.name|default:"—" }}</span></div>
+          {% if r.online %}<div class="snap"><img data-snap="{% url 'site_channel_snapshot' site.pk r.channel %}" alt="Cuplikan CH{{ r.channel }} {{ r.label }}"><span class="snap-msg">Memuat foto…</span></div>
+          {% else %}<div class="snap off"><span class="snap-msg">Tidak ada video</span></div>{% endif %}
+          <div class="t"><b class="m">CH{{ r.channel }}</b><span title="{% if r.alias %}Nama di CMS · di NVR: {{ r.name|default:'—' }}{% else %}Nama dari NVR{% endif %}">{{ r.label|default:"—" }}</span></div>
           <div class="s">{% if r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
           <div class="tiny faint m">{{ r.camera_ip|default:"" }}{% if r.protocol %} · {{ r.protocol }}{% endif %}</div>
         </div>
@@ -57,10 +65,31 @@
       {% if chan_events %}
       <h3 class="cap" style="margin:14px 0 4px">Riwayat kamera mati</h3>
       <ul class="list">
-        {% for e in chan_events %}<li><span>CH{{ e.channel }} {{ e.name }} · {{ e.detail|default:"tidak terhubung" }}</span><span class="m small {% if not e.ended_at %}bad{% else %}muted{% endif %}">{{ e.started_at|date:"d M H.i" }}{% if e.ended_at %}–{{ e.ended_at|date:"H.i" }}{% else %} · masih mati{% endif %}</span></li>{% endfor %}
+        {% for e in chan_events %}<li><span>CH{{ e.channel }} {{ e.label }} · {{ e.detail|default:"tidak terhubung" }}</span><span class="m small {% if not e.ended_at %}bad{% else %}muted{% endif %}">{{ e.started_at|date:"d M H.i" }}{% if e.ended_at %}–{{ e.ended_at|date:"H.i" }}{% else %} · masih mati{% endif %}</span></li>{% endfor %}
       </ul>
       {% endif %}
     </div>
+    {% if chan_names and not site.is_archived %}
+    <dialog class="modal" id="nama-kanal" aria-labelledby="nama-kanal-t">
+      <form method="post" action="{% url 'site_channel_names' site.pk %}" class="f">
+        {% csrf_token %}
+        <div class="mh">
+          <h2 class="mt" id="nama-kanal-t">Nama kanal {{ site.name }}</h2>
+          <p class="sub" style="margin:2px 0 0">Hanya disimpan di CMS, tidak mengubah NVR. Kosongkan untuk memakai nama dari NVR.</p>
+          <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+        </div>
+        <div class="mb">
+          {% for c in chan_names %}
+          <label class="chname"><span class="m">CH{{ c.ch }}</span><input name="ch{{ c.ch }}" value="{{ c.alias }}" maxlength="40" placeholder="{{ c.nvr|default:'Contoh: Kasir' }}" autocomplete="off"></label>
+          {% endfor %}
+        </div>
+        <div class="mf">
+          <button type="button" class="btn" data-close>Batal</button>
+          <button class="btn primary" type="submit">Simpan nama</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
     {% endif %}
     <div class="box" id="riwayat">
       <h2 class="panel-title">Riwayat NVR</h2>

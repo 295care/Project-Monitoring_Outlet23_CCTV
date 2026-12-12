@@ -465,3 +465,16 @@ body.wall .card:hover, body.wall .tile:hover { transform: none; }
 .cam .t { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .cam .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cam .s { font-size: 12px; color: var(--text-2); }
+dialog.modal label.chname { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 10px; }
+dialog.modal label.chname .m { color: var(--muted); font-size: 13px; }
+
+/* Foto cuplikan kamera (uji coba) */
+.chan-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-left: auto; }
+.snap { position: relative; aspect-ratio: 16 / 9; border-radius: 4px; overflow: hidden; background: #05080c; border: 1px solid var(--line-2); display: grid; place-items: center; margin-bottom: 4px; }
+.snap img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s ease; }
+.snap.has img { opacity: 1; }
+.snap-msg { position: relative; font-size: 11px; color: var(--text-2); padding: 0 8px; text-align: center; line-height: 1.3; }
+.snap.off { background: repeating-linear-gradient(135deg, #1c0b0e 0 8px, #160a0c 8px 16px); border-color: var(--red-hi); }
+.snap.off .snap-msg { color: #ff9b9b; }
+.chan-grid:has(.snap) { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.chan-tools label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; }

@@ -4,7 +4,7 @@
 <div class="topline">
   <div>
     <h1>Kelola Site</h1>
-    <p class="sub">Inventaris dan pengaturan outlet. Status online/offline tetap dari Prometheus. Password NVR tidak disimpan di sini.</p>
+    <p class="sub">Inventaris dan pengaturan outlet. Status online/offline dicek otomatis. Password NVR tidak disimpan di sini.</p>
   </div>
   {% if user_is_admin %}<a class="btn primary" href="{% url 'site_create' %}">+ Tambah site</a>{% endif %}
 </div>
@@ -80,7 +80,7 @@
               {% elif s.notes %}<div class="tiny muted">{{ s.notes }}</div>{% endif %}
             </th>
             <td class="m">{{ s.router_number }}</td>
-            <td class="m small">{{ s.target }}{% if s.probe_target %}<div class="tiny muted">probe {{ s.probe_target }}</div>{% else %}<div class="tiny warn">alamat probe kosong</div>{% endif %}</td>
+            <td class="m small">{{ s.target }}{% if s.probe_target %}<div class="tiny muted">publik {{ s.probe_target }}</div>{% else %}<div class="tiny warn">alamat publik kosong</div>{% endif %}</td>
             <td class="m{% if s.is_near_full %} warn{% endif %}">{% if s.camera_count is not None %}{{ s.camera_count }}{% if s.channel_capacity %}/{{ s.channel_capacity }}{% endif %}{% else %}<span class="faint">—</span>{% endif %}{% if s.channel_check %}<div><a class="cam-link" href="{% url 'site_detail' s.pk %}#kamera" title="Foto dan status kamera per kanal (uji coba)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>Lihat kamera</a></div>{% endif %}</td>
             <td class="m small{% if not s.nvr_sn %} warn{% endif %}">{{ s.nvr_sn|default:"belum diisi" }}</td>
             <td style="white-space:nowrap">

@@ -70,7 +70,7 @@ class SiteForm(forms.ModelForm):
             host = default_probe_host()
             self.fields["probe_target"].help_text = (
                 f"Kosongkan untuk otomatis: {host}:(3880 + nomor router)" if host
-                else "IP publik dan port yang dicek Prometheus, mis. 203.0.113.10:3881.")
+                else "IP publik dan port web NVR yang dicek otomatis, mis. 203.0.113.10:3881.")
             self.fields["nvr_sn"].help_text = "Boleh kosong. Untuk site uji coba kamera, SN terisi otomatis dari NVR."
             self.probe_host = host
         self.fields["name"].required = True

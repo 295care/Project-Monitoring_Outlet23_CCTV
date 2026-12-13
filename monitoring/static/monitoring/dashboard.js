@@ -91,7 +91,7 @@
     else if (s.status === "online") badge = el("span", { cls: "st-on", text: "ONLINE" });
     else if (s.status === "unknown") badge = el("span", { cls: "st-unk", text: "BELUM TERVERIFIKASI" });
     else badge = el("span", { cls: "st-ina", text: "NONAKTIF" });
-    // Online: cukup badge, detail teknis (Probe OK · HTTP 200) hanya di tooltip.
+    // Online: cukup badge, detail teknis (HTTP 200) hanya di tooltip.
     if (s.reason) badge.setAttribute("title", s.reason);
     var showReason = s.reason && s.status !== "online";
     return el("td", null, [badge, showReason ? el("div", { cls: "tiny muted", style: "margin-top:3px", text: s.reason }) : null]);
@@ -236,12 +236,6 @@
     ]);
   }
 
-  function targetNote(t) {
-    if (!t || data.source === "sample") return "";
-    var groups = Object.keys(t.by_group || {}).sort().map(function (g) { return t.by_group[g] + " " + g; });
-    return " · " + t.total + " target di Prometheus" + (groups.length ? " (" + groups.join(", ") + ")" : "") +
-      (t.unmatched ? ", " + t.unmatched + " belum ada di inventaris" : "");
-  }
 
   // Animasi ringan: ulang animasi CSS dengan melepas lalu memasang kelas.
   function replay(node, cls) {
@@ -264,9 +258,6 @@
     setNum("n-total", c.total);
     setNum("n-unknown", c.unknown);
     $("pct").textContent = String(c.online_pct).replace(".", ",");
-    $("scope-total").textContent = c.total;
-    $("source-note").textContent = (data.source === "sample" ? "status dari DATA CONTOH" : "status dari Prometheus") +
-      (c.inactive ? " · " + c.inactive + " site nonaktif tidak dihitung" : "") + targetNote(data.targets);
     $("card-offline").classList.toggle("hot", c.offline > 0);
     $("off-note").textContent = c.offline > 0 ? "Web NVR gagal merespons dan belum ada alasan" : "Tidak ada gangguan tanpa alasan";
     $("hdr").classList.toggle("alarm", c.offline > 0);

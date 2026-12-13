@@ -52,8 +52,8 @@ class Site(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(65535)],
     )
     probe_target = models.CharField(
-        "Alamat probe", max_length=120, blank=True,
-        help_text="IP publik dan port yang dicek Prometheus, mis. 203.0.113.10:3881. "
+        "Alamat publik", max_length=120, blank=True,
+        help_text="IP publik dan port web NVR yang dicek otomatis, mis. 203.0.113.10:3881. "
                   "Dipakai untuk mencocokkan status.",
     )
     nvr_sn = models.CharField("SN NVR", max_length=40, blank=True)
@@ -176,7 +176,7 @@ class Site(models.Model):
         if self.probe_target:
             other = self._conflict(probe_target=self.probe_target)
             if other:
-                out.append(f"alamat probe {self.probe_target} sudah dipakai Router {other.router_number} ({other.name})")
+                out.append(f"alamat publik {self.probe_target} sudah dipakai Router {other.router_number} ({other.name})")
         if self.nvr_sn:
             other = self._conflict(nvr_sn=self.nvr_sn)
             if other:
@@ -215,7 +215,7 @@ class Site(models.Model):
         try:
             self.probe_target = normalize_probe_target(self.probe_target)
         except ValueError:
-            errors["probe_target"] = "Format alamat probe harus IP:port, mis. 203.0.113.10:3881."
+            errors["probe_target"] = "Format alamat publik harus IP:port, mis. 203.0.113.10:3881."
         if self.probe_target and "probe_target" not in errors:
             other = self._conflict(probe_target=self.probe_target)
             if other:

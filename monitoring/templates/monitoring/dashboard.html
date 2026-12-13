@@ -8,7 +8,7 @@
 {% block banner %}
 <div class="banner" role="alert" id="banner" hidden>
   <div>
-    <strong>Koneksi ke Prometheus terputus.</strong>
+    <strong>Koneksi ke server pemantau terputus.</strong>
     <span id="banner-text"></span>
   </div>
 </div>
@@ -17,7 +17,6 @@
 <div class="topline">
   <div>
     <h1>Status web NVR outlet</h1>
-    <p class="sub"><span class="m" id="scope-total">–</span> site aktif dipantau · <span id="source-note"></span></p>
   </div>
   <div class="lastcheck">
     <div class="t">
@@ -47,7 +46,7 @@
   <button type="button" class="card" id="card-unknown" data-filter="unknown" aria-pressed="false">
     <span class="lbl">BELUM TERVERIFIKASI</span>
     <span class="num unk m" id="n-unknown">–</span>
-    <span class="note">Tidak ada data, kedaluwarsa, atau scrape gagal</span>
+    <span class="note">Tidak ada data, kedaluwarsa, atau pengecekan gagal</span>
   </button>
 </div>
 
@@ -134,7 +133,7 @@
     <section class="box">
       <h2 class="panel-title">Baru pulih · hari ini</h2>
       <ul class="list" id="recovered"></ul>
-      <p class="tiny muted" style="margin:6px 0 0">Jam pulih dalam WIB, dari riwayat probe sejak 00.00.</p>
+      <p class="tiny muted" style="margin:6px 0 0">Jam pulih dalam WIB, dari riwayat pengecekan sejak 00.00.</p>
     </section>
     <section class="box">
       <h2 class="panel-title">Kanal NVR hampir penuh</h2>
@@ -143,10 +142,10 @@
     </section>
     <section class="box meaning">
       <h2 class="panel-title">Arti status</h2>
-      <span><strong style="color:#4fd18b">Online</strong> · probe berhasil, web NVR merespons. Video tiap kanal dicek terpisah.</span>
-      <span><strong style="color:#ff7b7b">Offline</strong> · probe berjalan, web NVR gagal merespons, belum ada alasan.</span>
+      <span><strong style="color:#4fd18b">Online</strong> · web NVR merespons. Video tiap kanal dicek terpisah.</span>
+      <span><strong style="color:#ff7b7b">Offline</strong> · web NVR gagal merespons, belum ada alasan.</span>
       <span><strong style="color:#c7cffd">Offline diketahui</strong> · offline dengan alasan tercatat yang belum lewat tanggal tinjau ulang. Catatan ditutup otomatis saat NVR online lagi.</span>
-      <span><strong style="color:#f0b429">Belum terverifikasi</strong> · belum ada hasil probe, data lebih tua dari 2× interval, atau scrape gagal.</span>
+      <span><strong style="color:#f0b429">Belum terverifikasi</strong> · belum ada hasil pengecekan, data sudah lama, atau pengecekan gagal.</span>
       <span><strong class="muted">Nonaktif</strong> · ditandai admin (mis. unit hilang), tidak dihitung Offline.</span>
       <span>Durasi: <span class="m">&lt;<span class="t-warn">15</span> mnt</span> putih · <span class="m warn"><span class="t-warn">15</span>–<span class="t-crit">60</span> mnt</span> kuning · <span class="m crit">≥<span class="t-crit">60</span> mnt</span> merah</span>
     </section>

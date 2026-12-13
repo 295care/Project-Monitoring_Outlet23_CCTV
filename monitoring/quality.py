@@ -19,16 +19,16 @@ RANK = {RED: 2, YELLOW: 1}
 # Urutan tampil di ringkasan: merah dulu.
 LABELS = {
     "ip": (RED, "IP kembar"),
-    "probe": (RED, "Probe kembar"),
+    "probe": (RED, "Alamat publik kembar"),
     "sn": (RED, "SN kembar"),
     "router": (RED, "Router kembar"),
     "name": (YELLOW, "Nama ganda"),
     "no_name": (YELLOW, "Nama kosong"),
     "no_sn": (YELLOW, "SN kosong"),
-    "no_probe": (YELLOW, "Probe kosong"),
+    "no_probe": (YELLOW, "Alamat publik kosong"),
     "cams": (YELLOW, "Kamera > kanal"),
     "network": (YELLOW, "IP di luar jaringan"),
-    "no_target": (YELLOW, "Tidak ada di Prometheus"),
+    "no_target": (YELLOW, "Belum terpantau"),
     "review": (YELLOW, "Tinjau ulang lewat"),
 }
 
@@ -96,14 +96,14 @@ def check_sites(sites, snap=None, open_notes=None, today=None):
             add(s, _issue("no_sn", "SN NVR belum diisi"))
         # Alamat probe hanya berarti saat status dibaca dari Prometheus.
         if prom_mode and s.is_active and not s.probe_target:
-            add(s, _issue("no_probe", "Alamat probe belum diisi, status tidak bisa dicocokkan dengan Prometheus"))
+            add(s, _issue("no_probe", "Alamat publik belum diisi, status tidak bisa dicek"))
         if s.camera_count is not None and s.channel_capacity is not None and s.camera_count > s.channel_capacity:
             add(s, _issue("cams", f"{s.camera_count} kamera di NVR {s.channel_capacity} kanal"))
         problem = check_address(s.nvr_host, s.router_number) if s.nvr_host else None
         if problem:
             add(s, _issue("network", problem))
         if prom and s.is_active and s.probe_target and s.pk not in matched:
-            add(s, _issue("no_target", f"Tidak ada target {s.probe_target} di Prometheus"))
+            add(s, _issue("no_target", f"Alamat {s.probe_target} belum ada di daftar pemantauan"))
         note = (open_notes or {}).get(s.pk)
         if note is not None and today is not None and note.is_expired(today):
             add(s, _issue("review", f"Catatan offline seharusnya ditinjau {note.review_on:%d-%m-%Y}"))

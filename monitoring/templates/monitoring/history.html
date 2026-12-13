@@ -4,7 +4,7 @@
 <div class="topline">
   <div>
     <h1>History site</h1>
-    <p class="sub">Riwayat offline dan maintenance per site. Kejadian offline direkam otomatis dari Prometheus; kedipan satu sampel tidak dihitung.</p>
+    <p class="sub">Riwayat offline dan maintenance per site. Kejadian offline direkam otomatis; kedipan satu sampel tidak dihitung.</p>
   </div>
   <a class="btn" href="?p={{ period.kind }}&d={{ period.start.isoformat }}&csv=1{% if q %}&q={{ q|urlencode }}{% endif %}&urut={{ sort }}">⬇ Export CSV</a>
 </div>

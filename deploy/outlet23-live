@@ -9,6 +9,7 @@
 #   sudo outlet23-live --uji-sdk 61 102 149         # uji login SDK (akun monitor), baca-saja
 #   sudo outlet23-live 61:sdk 102:sdk 149:sdk       # aktifkan
 #   sudo outlet23-live --uji-video 61 1             # uji ambil video 8 detik dari kanal 1 R61
+#   sudo outlet23-live --uji-video-akun 61 1        # uji sekali dengan akun lain (mis. admin), password diketik
 #   (mode lewat port web tanpa relay: sudo outlet23-manage live_view --aktifkan 61 102 149)
 #   sudo outlet23-live --nonaktifkan 61             # matikan satu outlet
 #   sudo outlet23-live                              # pasang/perbarui saja, lalu tampilkan daftar
@@ -83,6 +84,26 @@ if [ "${1:-}" = "--pasang-sdk" ]; then
     rm -rf "$WORK"
     say "SDK terpasang di $SDK"
     echo "Langkah berikutnya: sudo outlet23-live --uji-sdk 61 102 149"
+    exit 0
+fi
+
+if [ "${1:-}" = "--uji-video-akun" ]; then
+    R="${2:-}"; CH="${3:-1}"
+    [ -n "$R" ] || die "Contoh: sudo outlet23-live --uji-video-akun 61 1"
+    [ -f "$SDK/libhcnetsdk.so" ] || die "SDK belum dipasang."
+    HOSTP="$(manage --alamat "$R")"; H="${HOSTP%%:*}"; P=$((8000 + R))
+    echo "Uji sekali: login SDK dengan akun lain lalu coba buka video 5 detik."
+    echo "Password tidak tampil, tidak disimpan, dan hanya dicoba SATU kali."
+    read -r -p "Nama akun NVR [admin]: " AU; AU=${AU:-admin}
+    read -r -s -p "Password $AU: " AP; echo
+    [ -n "$AP" ] || die "Password kosong, dibatalkan."
+    OUT="$(mktemp -d)"; chown outlet23 "$OUT"
+    printf '%s\n' "$AP" | runuser -u outlet23 -- env -i PATH=/usr/bin:/bin HCNETSDK_DIR="$SDK" \
+        LD_LIBRARY_PATH="$SDK:$SDK/HCNetSDKCom" \
+        /usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py --host "$H" --port "$P" --channel "$CH" \
+        --user "$AU" --raw "$OUT/raw.bin" --seconds 5 --only 1 2>&1 | grep -v 'loop\[' || true
+    unset AP
+    rm -rf "$OUT"
     exit 0
 fi
 

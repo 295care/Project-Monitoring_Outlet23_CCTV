@@ -63,6 +63,8 @@ class Site(models.Model):
     camera_count = models.PositiveSmallIntegerField("Jumlah kamera", null=True, blank=True)
     # Uji coba live view: port publik yang diteruskan router ke port video (RTSP 554) NVR.
     live_port = models.PositiveIntegerField("Port video publik (uji coba live)", null=True, blank=True)
+    # True: live_port adalah port SDK Hikvision (port iVMS, 8000 + router), video lewat SDK resmi.
+    live_sdk = models.BooleanField("Video lewat port iVMS (SDK)", default=False)
     is_active = models.BooleanField(
         "Aktif dipantau", default=True,
         help_text="Matikan untuk site seperti unit hilang. Site nonaktif tidak dihitung Offline.",

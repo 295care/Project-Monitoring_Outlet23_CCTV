@@ -3,7 +3,8 @@ Uji coba live view: video kamera diteruskan lewat relay go2rtc di server.
 
 Dua mode (Site.live_port):
   0      -> lewat port web NVR yang sudah ada: foto sub-stream diperbarui ~1 detik (tanpa ubah router).
-  >0     -> video asli: port publik yang diteruskan router ke RTSP 554 NVR, lewat relay go2rtc.
+  >0     -> video asli lewat relay go2rtc: port publik yang diteruskan router ke RTSP 554 NVR,
+            atau (live_sdk) port SDK Hikvision/iVMS 8000+router lewat penghubung deploy/hik_bridge.py.
   kosong -> tidak ada live.
 
 Alur video asli: browser -> nginx (/live/ws, dicek dulu ke Django lewat auth_request) -> go2rtc
@@ -19,6 +20,9 @@ from urllib.parse import quote
 from .models import ChannelStatus, Site
 
 GO2RTC_LISTEN = "127.0.0.1:1984"
+GO2RTC_RTSP = "127.0.0.1:8554"   # hanya lokal, tujuan keluaran penghubung SDK
+BRIDGE = "/usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py"
+SDK_BASE_PORT = 8000
 MAX_CHANNEL = 64
 _NAME = re.compile(r"^s(\d{1,6})c(\d{1,2})$")
 
@@ -51,7 +55,9 @@ def video_sites():
 def mode_label(site):
     if site.live_port is None:
         return "tidak ada"
-    return "lewat port web (foto ~1 detik)" if site.live_port == WEB else f"video, port {site.live_port}"
+    if site.live_port == WEB:
+        return "lewat port web (foto ~1 detik)"
+    return f"video lewat port iVMS {site.live_port}" if site.live_sdk else f"video RTSP, port {site.live_port}"
 
 
 def public_host(site):
@@ -70,6 +76,12 @@ def rtsp_url(site, channel, creds):
     return f"rtsp://{user}:{pw}@{public_host(site)}:{site.live_port}/Streaming/Channels/{channel}02"
 
 
+def sdk_source(site, channel):
+    """Sumber go2rtc untuk mode SDK. Password tidak ditulis: penghubung membacanya dari env layanan."""
+    return (f"exec:{BRIDGE} --host {public_host(site)} --port {site.live_port} "
+            f"--channel {channel} --output {{output}}")
+
+
 def build_config(creds):
     """Isi go2rtc.yaml. String ditulis sebagai JSON (YAML menerimanya) supaya aman dari karakter khusus."""
     lines = [
@@ -78,7 +90,7 @@ def build_config(creds):
         f"  listen: {json.dumps(GO2RTC_LISTEN)}",
         "  allow_paths: [\"/api/ws\"]",
         "rtsp:",
-        "  listen: \"\"",
+        f"  listen: {json.dumps(GO2RTC_RTSP)}",
         "webrtc:",
         "  listen: \"\"",
         "srtp:",
@@ -90,7 +102,8 @@ def build_config(creds):
     count = 0
     for site in video_sites():
         for ch in site_channels(site):
-            lines.append(f"  {stream_name(site, ch)}: {json.dumps(rtsp_url(site, ch, creds))}")
+            src = sdk_source(site, ch) if site.live_sdk else rtsp_url(site, ch, creds)
+            lines.append(f"  {stream_name(site, ch)}: {json.dumps(src)}")
             count += 1
     if not count:
         lines[-1] = "streams: {}"

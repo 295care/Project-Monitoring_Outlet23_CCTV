@@ -3,6 +3,11 @@
 #
 #   sudo outlet23-live --uji 61 102 149             # cek dukungan video lewat port web (baca-saja)
 #   sudo outlet23-live 61:5601 102:5642 149:5689   # aktifkan video asli (router:port RTSP publik)
+#
+# Video lewat port iVMS (8000 + router) dengan SDK resmi Hikvision:
+#   sudo outlet23-live --pasang-sdk "<link unduhan SDK Linux 64-bit dari situs Hikvision>"
+#   sudo outlet23-live --uji-sdk 61 102 149         # uji login SDK (akun monitor), baca-saja
+#   sudo outlet23-live 61:sdk 102:sdk 149:sdk       # aktifkan
 #   (mode lewat port web tanpa relay: sudo outlet23-manage live_view --aktifkan 61 102 149)
 #   sudo outlet23-live --nonaktifkan 61             # matikan satu outlet
 #   sudo outlet23-live                              # pasang/perbarui saja, lalu tampilkan daftar
@@ -44,6 +49,47 @@ fi
 [ -f "$MON" ] || die "Akun monitor NVR belum diatur. Jalankan dulu: sudo outlet23-nvr-monitor"
 
 if [ "${1:-}" = "--uji" ]; then shift; manage --uji "$@"; exit 0; fi
+
+SDK=/opt/hcnetsdk/lib
+if [ "${1:-}" = "--pasang-sdk" ]; then
+    URL="${2:-}"
+    [ -n "$URL" ] || die "Tulis link unduhan SDK di belakangnya, dalam tanda kutip."
+    case "$URL" in https://*hikvision.com/*) ;; *) die "Link harus dari situs resmi hikvision.com (https)." ;; esac
+    say "Memasang ffmpeg dan unzip"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q ffmpeg unzip >/dev/null
+    say "Mengunduh SDK Hikvision"
+    WORK="$(mktemp -d)"
+    curl -fsSL --max-time 600 -o "$WORK/sdk.zip" "$URL" || { rm -rf "$WORK"; die "Unduhan gagal"; }
+    echo "    sha256: $(sha256sum "$WORK/sdk.zip" | cut -d' ' -f1)"
+    unzip -q -o "$WORK/sdk.zip" -d "$WORK/x" || { rm -rf "$WORK"; die "File bukan zip"; }
+    # Beberapa paket berisi zip lagi di dalamnya.
+    find "$WORK/x" -name '*.zip' -exec unzip -q -o {} -d "$WORK/x" \; 2>/dev/null || true
+    LIBDIR="$(dirname "$(find "$WORK/x" -name libhcnetsdk.so | head -n1)")"
+    [ -f "$LIBDIR/libhcnetsdk.so" ] || { rm -rf "$WORK"; die "libhcnetsdk.so tidak ditemukan. Pastikan yang diunduh 'Device Network SDK' untuk Linux 64-bit."; }
+    rm -rf "$SDK"; mkdir -p "$SDK"
+    cp -a "$LIBDIR"/. "$SDK"/
+    chown -R root:root "$SDK"; chmod -R a+rX "$SDK"
+    rm -rf "$WORK"
+    say "SDK terpasang di $SDK"
+    echo "Langkah berikutnya: sudo outlet23-live --uji-sdk 61 102 149"
+    exit 0
+fi
+
+if [ "${1:-}" = "--uji-sdk" ]; then
+    shift
+    [ -f "$SDK/libhcnetsdk.so" ] || die "SDK belum dipasang. Jalankan dulu: sudo outlet23-live --pasang-sdk \"<link>\""
+    for R in "$@"; do
+        HOSTP="$(manage --alamat "$R")" || continue
+        H="${HOSTP%%:*}"; P=$((8000 + R))
+        printf 'R%s (%s:%s): ' "$R" "$H" "$P"
+        runuser -u outlet23 -- env -i PATH=/usr/bin:/bin HCNETSDK_DIR="$SDK" \
+            LD_LIBRARY_PATH="$SDK:$SDK/HCNetSDKCom" /bin/sh -c '
+            set -a; . /etc/outlet23/nvr-monitor.env; set +a
+            exec /usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py --host "$1" --port "$2" --check
+        ' uji "$H" "$P" 2>&1 || true
+    done
+    exit 0
+fi
 
 # 1. Program relay (go2rtc), versi tetap.
 if [ ! -x "$BIN" ] || [ "$(cat /usr/local/lib/outlet23-go2rtc.version 2>/dev/null)" != "$VER" ]; then

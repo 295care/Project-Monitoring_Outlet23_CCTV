@@ -131,3 +131,40 @@ class ProbeWebTests(TestCase):
         self.assertIn("httpPreview", text)
         self.assertIn("Port SDK iVMS 127.0.0.1:8001", text)
         self.assertIn("foto per detik", text)
+
+
+class SdkModeTests(TestCase):
+    def test_sdk_mode_config_has_no_password(self):
+        site = Site.objects.create(site_id="S23-061", name="Teras Boyolali", router_number=61,
+                                   nvr_host="192.168.91.100", probe_target="157.15.139.5:3941", channel_capacity=2)
+        out = StringIO()
+        call_command("live_view", "--aktifkan", "61:sdk", stdout=out)
+        site.refresh_from_db()
+        self.assertEqual((site.live_port, site.live_sdk), (8061, True))
+        self.assertIn("port iVMS 8061", out.getvalue())
+        text, count = live.build_config(("monitor", "Rahasia-123"))
+        self.assertEqual(count, 2)
+        self.assertNotIn("Rahasia-123", text)
+        self.assertIn(f's{site.pk}c2: "exec:/usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py --host 157.15.139.5 '
+                      f'--port 8061 --channel 2 --output {{output}}"', text)
+        self.assertIn('listen: "127.0.0.1:8554"', text)
+        call_command("live_view", "--aktifkan", "61:5601", stdout=out)
+        site.refresh_from_db()
+        self.assertEqual((site.live_port, site.live_sdk), (5601, False))
+        out = StringIO()
+        call_command("live_view", "--alamat", "61", stdout=out)
+        self.assertEqual(out.getvalue().strip(), "157.15.139.5:3941")
+
+    def test_bridge_structs_match_sdk_layout(self):
+        import ctypes
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[2] / "deploy" / "hik_bridge.py"
+        spec = importlib.util.spec_from_file_location("hik_bridge", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(ctypes.sizeof(mod.LoginInfo), 416)
+        self.assertEqual(mod.LoginInfo.wPort.offset, 130)
+        self.assertEqual(mod.LoginInfo.cbLoginResult.offset, 264)
+        self.assertEqual(mod.PreviewInfo.hPlayWnd.offset, 16)

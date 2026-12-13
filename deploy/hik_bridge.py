@@ -85,9 +85,8 @@ def load_sdk():
     return sdk
 
 
-def login(sdk, host, port):
-    user = os.environ.get("NVR_MONITOR_USER", "")
-    pw = os.environ.get("NVR_MONITOR_PASSWORD", "")
+def login(sdk, host, port, creds=None):
+    user, pw = creds or (os.environ.get("NVR_MONITOR_USER", ""), os.environ.get("NVR_MONITOR_PASSWORD", ""))
     if not user or not pw:
         die("akun monitor belum diatur (sudo outlet23-nvr-monitor)")
     info = LoginInfo()
@@ -127,6 +126,8 @@ def raw_dump(sdk, uid, start_d, a):
     secs = a.seconds or 5
     variants = [("sub-stream, callback biasa", 1, "v40"), ("main stream, callback biasa", 0, "v40"),
                 ("sub-stream, callback standar (RTP)", 1, "std")]
+    if a.only:
+        variants = variants[:a.only]
     for label, stream_type, mode in variants:
         stats, first = {}, {}
 
@@ -172,10 +173,17 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--seconds", type=int, default=0, help="berhenti setelah N detik (untuk uji)")
     ap.add_argument("--raw", help="uji: simpan data mentah dari SDK ke file (tanpa ffmpeg) dan tampilkan ringkasannya")
+    ap.add_argument("--only", type=int, default=0, help="uji: hanya N cara pertama")
+    ap.add_argument("--user", help="uji: nama akun lain (password dibaca dari stdin, tidak disimpan)")
     a = ap.parse_args()
 
+    creds = None
+    if a.user:  # uji sekali pakai: password dari stdin, tidak ditulis ke mana pun
+        creds = (a.user, sys.stdin.readline().rstrip("\n"))
     sdk = load_sdk()
-    uid, serial, ip_chans, start_d = login(sdk, a.host, a.port)
+    uid, serial, ip_chans, start_d = login(sdk, a.host, a.port, creds)
+    if a.user:
+        print(f"Login SDK sebagai {a.user} OK")
     if a.check:
         print(f"Login SDK OK · {ip_chans} kanal IP (mulai {start_d}) · SN {serial}")
         sdk.NET_DVR_Logout(uid)

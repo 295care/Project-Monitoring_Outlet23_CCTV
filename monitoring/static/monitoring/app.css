@@ -465,6 +465,7 @@ body.wall .card:hover, body.wall .tile:hover { transform: none; }
 .cam .t { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .cam .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cam .s { font-size: 12px; color: var(--text-2); }
+.cam .cam-sn { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 dialog.modal label.chname { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 10px; }
 dialog.modal label.chname .m { color: var(--muted); font-size: 13px; }
 

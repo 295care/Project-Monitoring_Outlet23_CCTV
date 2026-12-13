@@ -68,6 +68,7 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS(f"{site}: {up}/{len(res.channels)} kamera aktif"))
                 for c in res.channels:
                     mark = "OK  " if c.online else "MATI"
-                    self.stdout.write(f"   CH{c.channel:<2} {mark} {c.name or '-'} · {channels.detail_text(c.detail)} · {c.protocol}")
+                    self.stdout.write(f"   CH{c.channel:<2} {mark} {c.name or '-'} · {channels.detail_text(c.detail)} · {c.protocol}"
+                                      + (f" · SN {channels.camera_short(c.serial)}" if c.serial else ""))
             else:
                 self.stdout.write(self.style.ERROR(f"{site}: {res.error}"))

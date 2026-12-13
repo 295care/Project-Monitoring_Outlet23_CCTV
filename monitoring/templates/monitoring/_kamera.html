@@ -29,10 +29,18 @@
       <div class="t"><b class="m">CH{{ r.channel }}</b><span title="{% if r.alias %}Nama di CMS · di NVR: {{ r.name|default:'—' }}{% else %}Nama dari NVR{% endif %}">{{ r.label|default:"—" }}</span></div>
       <div class="s">{% if r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
       <div class="tiny faint m">{{ r.camera_ip|default:"" }}{% if r.protocol %} · {{ r.protocol }}{% endif %}</div>
+      {% if r.camera_serial %}<div class="tiny m cam-sn" title="SN lengkap: {{ r.camera_serial }}{% if r.camera_model %} · model {{ r.camera_model }}{% endif %}{% if r.camera_firmware %} · firmware {{ r.camera_firmware }}{% endif %}">SN {{ r.sn_label }}{% if r.camera_model %} <span class="faint">· {{ r.camera_model }}</span>{% endif %}</div>
+      {% elif r.online %}<div class="tiny faint">SN belum terbaca</div>{% endif %}
     </div>
     {% endfor %}
     {% for n in chan_empty %}<div class="cam empty"><div class="t"><b class="m">CH{{ n }}</b><span>—</span></div><div class="s">Kanal kosong</div></div>{% endfor %}
   </div>
+  {% endif %}
+  {% if cam_swaps %}
+  <h3 class="cap" style="margin:14px 0 4px">Riwayat ganti kamera</h3>
+  <ul class="list">
+    {% for x in cam_swaps %}<li><span>CH{{ x.channel }}{% if x.label %} {{ x.label }}{% endif %} · SN <span class="m">{{ x.old_label|default:"—" }}</span> → <span class="m">{{ x.new_label }}</span>{% if x.model %} <span class="faint">({{ x.model }})</span>{% endif %}</span><span class="m small muted">{{ x.installed_at|date:"d M Y H.i" }}</span></li>{% endfor %}
+  </ul>
   {% endif %}
   {% if chan_events %}
   <h3 class="cap" style="margin:14px 0 4px">Riwayat kamera mati</h3>

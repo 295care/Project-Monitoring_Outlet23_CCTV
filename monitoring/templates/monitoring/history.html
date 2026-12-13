@@ -93,7 +93,7 @@
     <div class="box"><h2 class="panel-title">Maintenance terbaru</h2>
       <ul class="list">
       {% for m in d.recent_maint %}<li><a href="{% url 'history_site' m.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}">{{ m.site.name }}</a><span class="small muted m">{{ m.at|date:"j M" }}</span>
-        <span class="full"><span class="tag {% if m.kind == 'nvr' %}nvr{% else %}mt{% endif %}">{{ m.kind_label }}</span> {{ m.note|default:"" }}{% if m.technician %} · {{ m.technician }}{% endif %}</span></li>
+        <span class="full"><span class="tag {% if m.kind == 'nvr' or m.kind == 'camera' %}nvr{% else %}mt{% endif %}">{{ m.kind_label }}</span> {{ m.note|default:"" }}{% if m.technician %} · {{ m.technician }}{% endif %}</span></li>
       {% empty %}<li class="muted" style="display:block">Belum ada maintenance di periode ini.</li>{% endfor %}
       </ul></div>
     <p class="tiny muted" style="margin:0">{% if recorder.last_ok %}Offline terakhir direkam {{ recorder.last_ok.at|date:"d M H.i" }} ({{ recorder.last_ok.source }}).{% endif %}</p>

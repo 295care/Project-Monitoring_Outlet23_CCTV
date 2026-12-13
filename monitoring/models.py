@@ -297,6 +297,7 @@ class AuditLog(models.Model):
         ("channel", "Nama kanal"),
         ("nvr_sn", "SN NVR otomatis"),
         ("monitor", "Akun monitor NVR"),
+        ("camera_swap", "Ganti kamera"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -487,6 +488,10 @@ class ChannelPoll(models.Model):
     serial_at = models.DateTimeField(null=True, blank=True)
     # SN baru yang baru terbaca sekali; menunggu konfirmasi baca berikutnya.
     pending_serial = models.CharField(max_length=40, blank=True)
+    # Alamat ISAPI yang berhasil dipakai untuk membaca info kamera lewat NVR
+    # ("" = belum dicoba, "-" = tidak ada yang berhasil; dicoba lagi besok).
+    camera_info_path = models.CharField(max_length=120, blank=True)
+    camera_info_at = models.DateTimeField(null=True, blank=True)
 
 
 class ChannelStatus(models.Model):
@@ -501,6 +506,13 @@ class ChannelStatus(models.Model):
     detail = models.CharField(max_length=40, blank=True)
     since = models.DateTimeField(help_text="Sejak kapan status online/mati ini berlaku.")
     checked_at = models.DateTimeField()
+    # Identitas kamera yang dibaca lewat NVR (baca-saja).
+    camera_serial = models.CharField(max_length=80, blank=True)
+    camera_model = models.CharField(max_length=60, blank=True)
+    camera_firmware = models.CharField(max_length=60, blank=True)
+    camera_info_at = models.DateTimeField(null=True, blank=True)
+    # Serial baru yang baru terbaca sekali; menunggu konfirmasi baca berikutnya.
+    pending_serial = models.CharField(max_length=80, blank=True)
 
     class Meta:
         ordering = ["site", "channel"]
@@ -532,3 +544,21 @@ class ChannelAlias(models.Model):
     class Meta:
         ordering = ["site", "channel"]
         constraints = [models.UniqueConstraint(fields=["site", "channel"], name="unique_site_channel_alias")]
+
+
+class CameraRecord(models.Model):
+    """Riwayat kamera di satu kanal, dari SN yang terbaca lewat NVR."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="camera_records")
+    channel = models.PositiveSmallIntegerField()
+    serial = models.CharField(max_length=80)
+    model = models.CharField(max_length=60, blank=True)
+    previous_serial = models.CharField(max_length=80, blank=True)
+    installed_at = models.DateTimeField()
+    removed_at = models.DateTimeField(null=True, blank=True)
+    # False = SN pertama yang terbaca (data awal), bukan pergantian.
+    is_swap = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-installed_at"]
+        indexes = [models.Index(fields=["site", "channel", "-installed_at"])]

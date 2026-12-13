@@ -32,6 +32,8 @@ NAMES_XML = """<InputProxyChannelList xmlns="http://www.hikvision.com/ver20/XMLS
 DEVICE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <DeviceInfo version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema"><deviceName>NVR</deviceName>
 <model>DS-7608NI-K2/8P</model><serialNumber>DS-7608NI-K2/8P0820200101CCRRD94609125WCVU</serialNumber></DeviceInfo>"""
+CAM_XML = """<DeviceInfo xmlns="http://www.hikvision.com/ver20/XMLSchema"><model>DS-2CD1123G0E-I</model>
+<serialNumber>DS-2CD1123G0E-I20210315AAWRF12345678</serialNumber><firmwareVersion>V5.5.800</firmwareVersion></DeviceInfo>"""
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64 + b"\xff\xd9"
 
 
@@ -77,6 +79,13 @@ class FakeNvr(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             body, ctype = JPEG, "image/jpeg"
+        elif "/InputProxy/channels/" in self.path and "/portal/" in self.path:
+            self.send_response(404)  # alamat pertama tidak didukung: harus jatuh ke alamat kedua
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        elif "/InputProxy/channels/" in self.path and self.path.endswith("/deviceInfo"):
+            body = CAM_XML.encode()
         else:
             body = (STATUS_XML if self.path.endswith("/status")
                     else DEVICE_XML if self.path.endswith("/deviceInfo") else NAMES_XML).encode()
@@ -161,10 +170,10 @@ class SaveAndViewTests(TestCase):
     def test_auth_failure_pauses_site(self):
         channels.save_result(self.site, channels.PollResult(ok=False, error="Login ditolak", auth_rejected=True))
         calls = []
-        channels.check_all(("monitor", "x"), poll=lambda a, c: calls.append(a) or self.result(True))
+        channels.check_all(("monitor", "x"), poll=lambda a, c, **k: calls.append(a) or self.result(True))
         self.assertEqual(calls, [])  # dijeda, tidak mencoba login lagi
         ChannelPoll.objects.update(retry_after=timezone.now() - timedelta(minutes=1))
-        channels.check_all(("monitor", "x"), poll=lambda a, c: calls.append(a) or self.result(True))
+        channels.check_all(("monitor", "x"), poll=lambda a, c, **k: calls.append(a) or self.result(True))
         self.assertEqual(calls, ["203.0.113.10:3881"])
         self.assertEqual(ChannelStatus.objects.filter(site=self.site).count(), 2)
 

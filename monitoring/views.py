@@ -246,7 +246,9 @@ def site_channel_snapshot(request, pk, ch):
     if creds is None:
         return HttpResponse("Akun monitor NVR belum diatur di server.", status=503, content_type="text/plain; charset=utf-8")
     try:
-        data = channels.snapshot(site, ch, creds, hd=request.GET.get("hd") == "1")
+        # live=1: mode live lewat port web (uji coba), hanya untuk outlet live; cache 1 detik.
+        is_live = request.GET.get("live") == "1" and site.live_port is not None
+        data = channels.snapshot(site, ch, creds, hd=request.GET.get("hd") == "1", live=is_live)
     except channels.SnapshotError as e:
         return HttpResponse(str(e), status=e.status if e.status in (401, 403) else 502,
                             content_type="text/plain; charset=utf-8")

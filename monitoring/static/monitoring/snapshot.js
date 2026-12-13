@@ -227,8 +227,63 @@
     paintLive(text);
   }
 
+  // Mode live lewat port web: foto sub-stream diambil berurutan (~1 per detik), bukan video.
+  function webLive(img, onState) {
+    var stopped = false, fails = 0, frames = 0, t0 = Date.now(), big = box.querySelector("img"), timer = null;
+    function next() {
+      if (stopped) return;
+      var started = Date.now();
+      fetch(img.getAttribute("data-snap") + "?live=1&t=" + started, { credentials: "same-origin", cache: "no-store" })
+        .then(function (r) {
+          if (r.status === 401 || r.status === 403 || r.status === 503) { var e = new Error("akun"); e.fatal = true; throw e; }
+          if (!r.ok) throw new Error();
+          return r.blob();
+        })
+        .then(function (b) {
+          var url = URL.createObjectURL(b), pre = new Image();
+          pre.src = url;
+          return (pre.decode ? pre.decode() : Promise.resolve()).catch(function () {}).then(function () {
+            if (stopped) { URL.revokeObjectURL(url); return; }
+            var old = hdUrl; hdUrl = url; big.src = url;
+            if (old) URL.revokeObjectURL(old);
+            fails = 0; frames += 1;
+            onState("frame", (frames / Math.max(1, (Date.now() - t0) / 1000)).toFixed(1));
+          });
+        })
+        .catch(function (e) {
+          fails += 1;
+          if (e && e.fatal) return onState("error", "Akun monitor bermasalah");
+          if (fails >= 3) return onState("error", "Kamera tidak merespons");
+        })
+        .then(function () {
+          if (stopped || fails >= 3) return;
+          timer = setTimeout(next, Math.max(0, 900 - (Date.now() - started)));
+        });
+    }
+    onState("connecting");
+    next();
+    return { stop: function () { stopped = true; clearTimeout(timer); } };
+  }
+
   function startLive() {
     var img = imgs[cur], src = img.getAttribute("data-live");
+    if (src && img.getAttribute("data-live-mode") === "web") {
+      var want0 = cur, fps = "";
+      liveLeft = LIVE_MAX;
+      live = webLive(img, function (kind, text) {
+        if (want0 !== cur || !live) return;
+        if (kind === "connecting") paintLive("Menyambung ke kamera…");
+        else if (kind === "frame") { fps = text; paintLive("● Live (±" + fps + " foto/dtk) · berhenti otomatis " + mmss(liveLeft)); }
+        else if (kind === "error") { live.stop(); live = null; stopLive(text + " · live dihentikan"); }
+      });
+      paintLive("Menyambung ke kamera…");
+      liveTick = setInterval(function () {
+        liveLeft -= 1;
+        if (liveLeft <= 0) return stopLive("Live berhenti otomatis setelah " + (LIVE_MAX / 60) + " menit. Klik ▶ Live untuk menonton lagi.");
+        if (fps) box.querySelector(".lb-state").textContent = "● Live (±" + fps + " foto/dtk) · berhenti otomatis " + mmss(liveLeft);
+      }, 1000);
+      return;
+    }
     if (!src || !window.Outlet23Live || !window.Outlet23Live.supported) return;
     var v = box.querySelector(".lb-video"), big = box.querySelector("img"), want = cur;
     liveLeft = LIVE_MAX;
@@ -260,7 +315,8 @@
     if (anim) slide(big, anim);
     var many = available().length > 1;
     box.querySelectorAll(".lb-nav").forEach(function (b) { b.hidden = !many; });
-    var canLive = !!img.getAttribute("data-live") && !!window.Outlet23Live && window.Outlet23Live.supported;
+    var canLive = !!img.getAttribute("data-live") &&
+      (img.getAttribute("data-live-mode") === "web" || (!!window.Outlet23Live && window.Outlet23Live.supported));
     box.querySelector(".lb-live").hidden = !canLive;
     if (!box.open) box.showModal();
     loadHd(false);

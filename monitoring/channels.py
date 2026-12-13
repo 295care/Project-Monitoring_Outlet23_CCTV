@@ -527,6 +527,7 @@ def save_aliases(site, user, names):
 # disimpan sebentar di cache memori lalu dibuang. Tidak ada foto yang disimpan permanen.
 
 SNAP_TTL = 15          # detik; permintaan berulang dalam rentang ini memakai foto yang sama
+LIVE_TTL = 1           # mode live lewat port web: foto diperbarui tiap ~1 detik
 SNAP_MAX = 3_000_000   # batas ukuran foto
 
 
@@ -569,7 +570,7 @@ def fetch_snapshot(address, channel, creds, hd=False):
     raise last or SnapshotError("Foto tidak tersedia")
 
 
-def snapshot(site, channel, creds, fetch=fetch_snapshot, hd=False):
+def snapshot(site, channel, creds, fetch=fetch_snapshot, hd=False, live=False):
     """Foto JPEG satu kanal, dengan cache singkat dan jeda setelah login ditolak.
 
     Jeda login memakai ChannelPoll.retry_after yang sama dengan cek_kanal, jadi
@@ -581,7 +582,8 @@ def snapshot(site, channel, creds, fetch=fetch_snapshot, hd=False):
     poll = ChannelPoll.objects.filter(site=site).first()
     if poll and poll.retry_after and poll.retry_after > now:
         raise SnapshotError("Login akun monitor ditolak NVR, dicoba lagi nanti", 401)
-    key = f"snap:{site.pk}:{channel}{':hd' if hd else ''}"
+    hd = hd and not live
+    key = f"snap:{site.pk}:{channel}{':hd' if hd else ''}{':live' if live else ''}"
     data = cache.get(key)
     if data is not None:
         return data
@@ -595,5 +597,5 @@ def snapshot(site, channel, creds, fetch=fetch_snapshot, hd=False):
                 ChannelPoll.objects.create(site=site, checked_at=now, ok=False,
                                            error=str(e)[:200], retry_after=now + AUTH_PAUSE)
         raise
-    cache.set(key, data, SNAP_TTL)
+    cache.set(key, data, LIVE_TTL if live else SNAP_TTL)
     return data

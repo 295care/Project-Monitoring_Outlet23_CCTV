@@ -63,3 +63,51 @@ class LiveTests(TestCase):
         html = self.client.get(reverse("site_cameras", args=[self.site.pk])).content.decode()
         self.assertIn(f'data-live="s{self.site.pk}c1"', html)
         self.assertIn("live.js", html)
+
+
+class WebLiveTests(TestCase):
+    def setUp(self):
+        self.site = Site.objects.create(site_id="S23-061", name="Teras Boyolali", router_number=61,
+                                        nvr_host="192.168.91.100", probe_target="157.15.139.5:3941",
+                                        channel_capacity=4, channel_check=True)
+
+    def test_web_mode_command_and_no_relay(self):
+        out = StringIO()
+        call_command("live_view", "--aktifkan", "61", stdout=out)
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.live_port, 0)
+        self.assertIn("lewat port web", out.getvalue())
+        self.assertEqual(live.build_config(("m", "p"))[1], 0)  # mode web tidak memakai relay
+        self.assertFalse(live.allowed(User.objects.create_superuser("a", password="x"), f"s{self.site.pk}c1"))
+
+    def test_web_mode_button_and_short_cache(self):
+        from unittest import mock
+
+        from django.core.cache import cache
+
+        from monitoring import channels
+        channels.save_result(self.site, channels.PollResult(ok=True, channels=[
+            channels.Channel(1, True, "connect", "192.168.91.64", "HIKVISION", "Kasir")]))
+        self.site.live_port = 0
+        self.site.save()
+        vw = User.objects.create_user("vw", password="x")
+        set_role(vw, VIEWER)
+        self.client.force_login(vw)
+        html = self.client.get(reverse("site_cameras", args=[self.site.pk])).content.decode()
+        self.assertIn('data-live-mode="web"', html)
+        cache.clear()
+        jpeg = b"\xff\xd8live"
+        with mock.patch.object(cache, "set", wraps=cache.set) as cset:
+            data = channels.snapshot(self.site, 1, ("m", "p"), fetch=lambda *a, **k: jpeg, live=True)
+        self.assertEqual(data, jpeg)
+        self.assertEqual(cset.call_args[0][2], channels.LIVE_TTL)
+        self.assertTrue(cset.call_args[0][0].endswith(":live"))
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_USER": "monitor", "NVR_MONITOR_PASSWORD": "x"}), \
+                mock.patch.object(channels, "snapshot", return_value=jpeg) as snap:
+            url = reverse("site_channel_snapshot", args=[self.site.pk, 1])
+            self.client.get(url + "?live=1")
+            self.assertTrue(snap.call_args.kwargs["live"])
+            self.site.live_port = None
+            self.site.save()
+            self.client.get(url + "?live=1")
+            self.assertFalse(snap.call_args.kwargs["live"])  # bukan outlet live: cache biasa

@@ -1,7 +1,12 @@
 """
 Uji coba live view: video kamera diteruskan lewat relay go2rtc di server.
 
-Alur: browser -> nginx (/live/ws, dicek dulu ke Django lewat auth_request) -> go2rtc
+Dua mode (Site.live_port):
+  0      -> lewat port web NVR yang sudah ada: foto sub-stream diperbarui ~1 detik (tanpa ubah router).
+  >0     -> video asli: port publik yang diteruskan router ke RTSP 554 NVR, lewat relay go2rtc.
+  kosong -> tidak ada live.
+
+Alur video asli: browser -> nginx (/live/ws, dicek dulu ke Django lewat auth_request) -> go2rtc
 (hanya mendengar di 127.0.0.1) -> RTSP sub-stream NVR lewat port publik site.live_port.
 Password akun monitor hanya ada di file konfigurasi go2rtc di server (/etc/outlet23,
 dibuat oleh sudo outlet23-live), tidak pernah dikirim ke browser.
@@ -30,9 +35,23 @@ def parse_stream(name):
     return (pk, ch) if 1 <= ch <= MAX_CHANNEL else None
 
 
+WEB = 0
+
+
 def live_sites():
     return (Site.objects.filter(is_active=True, closed_on__isnull=True, live_port__isnull=False)
             .exclude(probe_target="").order_by("router_number"))
+
+
+def video_sites():
+    """Outlet dengan video asli lewat relay (bukan mode port web)."""
+    return live_sites().filter(live_port__gt=0)
+
+
+def mode_label(site):
+    if site.live_port is None:
+        return "tidak ada"
+    return "lewat port web (foto ~1 detik)" if site.live_port == WEB else f"video, port {site.live_port}"
 
 
 def public_host(site):
@@ -69,7 +88,7 @@ def build_config(creds):
         "streams:",
     ]
     count = 0
-    for site in live_sites():
+    for site in video_sites():
         for ch in site_channels(site):
             lines.append(f"  {stream_name(site, ch)}: {json.dumps(rtsp_url(site, ch, creds))}")
             count += 1
@@ -88,5 +107,55 @@ def allowed(user, name):
     if not parsed:
         return False
     pk, ch = parsed
-    site = live_sites().filter(pk=pk).first()
+    site = video_sites().filter(pk=pk).first()
     return site is not None and ch in site_channels(site)
+
+
+def probe_web(site, creds, channel=1):
+    """Uji (baca-saja) apakah NVR bisa mengirim video lewat port web yang sudah ada.
+
+    Mengembalikan baris hasil untuk ditampilkan. Berhenti di percobaan pertama yang
+    ditolak login (401) supaya IP server tidak dikunci NVR.
+    """
+    import time
+    import urllib.error
+    import urllib.request
+
+    from .channels import _opener, fetch_snapshot
+
+    base = f"http://{site.probe_target}"
+    opener = _opener(base, creds)
+    out = []
+    checks = [
+        ("Video MJPEG lewat web (httpPreview)", f"/ISAPI/Streaming/channels/{channel}02/httpPreview", {}),
+        ("RTSP lewat HTTP (tunnel)", f"/Streaming/Channels/{channel}02",
+         {"Accept": "application/x-rtsp-tunnelled", "x-sessioncookie": "outlet23uji", "Pragma": "no-cache"}),
+    ]
+    for label, path, headers in checks:
+        req = urllib.request.Request(base + path, headers=headers)
+        try:
+            with opener.open(req, timeout=6) as r:
+                ctype = r.headers.get("Content-Type", "")
+                r.read(512)
+                ok = "multipart" in ctype or "rtsp" in ctype or "video" in ctype
+                out.append(f"{label}: {'BISA' if ok else 'tidak'} (HTTP {r.status}, {ctype or 'tanpa jenis'})")
+        except urllib.error.HTTPError as e:
+            out.append(f"{label}: tidak (HTTP {e.code})")
+            if e.code == 401:
+                out.append("Login ditolak, uji dihentikan.")
+                return out
+        except Exception as e:  # waktu habis, koneksi putus
+            out.append(f"{label}: tidak ({type(e).__name__})")
+    times, size = [], 0
+    for _ in range(5):
+        t0 = time.monotonic()
+        try:
+            size = len(fetch_snapshot(site.probe_target, channel, creds))
+        except Exception as e:
+            out.append(f"Foto cepat: gagal ({e})")
+            return out
+        times.append(time.monotonic() - t0)
+    avg = sum(times) / len(times)
+    out.append(f"Foto cepat (mode lewat port web): rata-rata {avg:.1f} dtk per foto, {size // 1024} KB"
+               f" -> sekitar {min(1 / avg, 1):.1f} foto per detik")
+    return out

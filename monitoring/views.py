@@ -191,9 +191,11 @@ def _channel_ctx(site):
         r.alias = alias.get(r.channel, "")
     used = {r.channel for r in rows}
     empty = [n for n in range(1, (site.channel_capacity or 0) + 1) if n not in used]
+    poll = ChannelPoll.objects.filter(site=site).first()
     return {
         "chan_on": True,
-        "chan_poll": ChannelPoll.objects.filter(site=site).first(),
+        "chan_poll": poll,
+        "sn_from_nvr": bool(poll and channels.same_nvr(site.nvr_sn, poll.nvr_serial)),
         "chan_rows": rows,
         "chan_up": sum(1 for r in rows if r.online),
         "chan_empty": empty,

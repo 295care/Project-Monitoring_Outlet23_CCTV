@@ -29,6 +29,9 @@ NAMES_XML = """<InputProxyChannelList xmlns="http://www.hikvision.com/ver20/XMLS
 <InputProxyChannel><id>2</id><name>Gudang</name></InputProxyChannel></InputProxyChannelList>"""
 
 
+DEVICE_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<DeviceInfo version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema"><deviceName>NVR</deviceName>
+<model>DS-7608NI-K2/8P</model><serialNumber>DS-7608NI-K2/8P0820200101CCRRD94609125WCVU</serialNumber></DeviceInfo>"""
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64 + b"\xff\xd9"
 
 
@@ -75,7 +78,8 @@ class FakeNvr(BaseHTTPRequestHandler):
                 return
             body, ctype = JPEG, "image/jpeg"
         else:
-            body = (STATUS_XML if self.path.endswith("/status") else NAMES_XML).encode()
+            body = (STATUS_XML if self.path.endswith("/status")
+                    else DEVICE_XML if self.path.endswith("/deviceInfo") else NAMES_XML).encode()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -109,6 +113,11 @@ class DigestPollTests(TestCase):
         res = channels.poll_nvr(self.addr, ("monitor", "Rahasia-123"))
         self.assertTrue(res.ok, res.error)
         self.assertEqual([(c.channel, c.name, c.online) for c in res.channels], [(1, "Kasir", True), (2, "Gudang", False)])
+
+    def test_poll_reads_serial(self):
+        res = channels.poll_nvr(self.addr, ("monitor", "Rahasia-123"))
+        self.assertEqual(res.serial, "DS-7608NI-K2/8P0820200101CCRRD94609125WCVU")
+        self.assertEqual(res.model, "DS-7608NI-K2/8P")
 
     def test_wrong_password_is_reported_and_paused(self):
         FakeNvr.attempts = 0
@@ -320,3 +329,78 @@ class LinkTests(TestCase):
         self.assertIn(f'href="{reverse("site_detail", args=[other.pk])}"', page)
         self.assertNotIn(f'href="{reverse("site_detail", args=[other.pk])}#kamera"', page)
         self.assertIn("window.SITE_URL", self.client.get(reverse("dashboard")).content.decode())
+
+
+class SerialTests(TestCase):
+    FULL_OLD = "DS-7608NI-K2/8P0820200101CCRRD94609125WCVU"
+    FULL_NEW = "DS-7616NI-Q2/16P1620230505CCRRAF1477606WCVU"
+
+    def setUp(self):
+        from monitoring.models import NvrRecord
+        self.site = Site.objects.create(site_id="S23-006", name="Klaten", router_number=3,
+                                        nvr_host="192.168.33.100", probe_target="203.0.113.13:3883",
+                                        channel_capacity=8, camera_count=5, channel_check=True)
+        NvrRecord.objects.create(site=self.site, sn="", installed_at=timezone.now())
+
+    def poll(self, serial):
+        return channels.save_result(self.site, channels.PollResult(
+            ok=True, channels=[channels.Channel(1, True, "connect")], serial=serial, model="DS-76"))
+
+    def test_short_serial(self):
+        self.assertEqual(channels.short_serial(self.FULL_OLD), "D94609125")
+        self.assertEqual(channels.short_serial(self.FULL_NEW), "AF1477606")
+        self.assertEqual(channels.short_serial("format-lain-123"), "")
+        self.assertTrue(channels.same_nvr("d94609125", self.FULL_OLD))
+        self.assertFalse(channels.same_nvr("", self.FULL_OLD))
+
+    def test_empty_sn_is_filled(self):
+        from monitoring.models import AuditLog, NvrRecord
+        self.poll(self.FULL_OLD)
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.nvr_sn, "D94609125")
+        self.assertEqual(NvrRecord.objects.get(site=self.site).sn, "D94609125")
+        self.assertTrue(AuditLog.objects.filter(action="nvr_sn", site=self.site).exists())
+
+    def test_same_nvr_changes_nothing(self):
+        from monitoring.models import NvrRecord
+        self.site.nvr_sn = "D94609125"
+        self.site.save()
+        self.poll(self.FULL_OLD)
+        self.poll(self.FULL_OLD)
+        self.assertEqual(NvrRecord.objects.filter(site=self.site).count(), 1)
+
+    def test_replaced_nvr_needs_two_reads(self):
+        from monitoring.models import AuditLog, NvrRecord
+        self.site.nvr_sn = "D94609125"
+        self.site.save()
+        p = self.poll(self.FULL_NEW)
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.nvr_sn, "D94609125")  # belum diganti
+        self.assertEqual(p.pending_serial, "AF1477606")
+        self.poll(self.FULL_NEW)
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.nvr_sn, "AF1477606")
+        self.assertEqual(self.site.channel_capacity, 8)
+        rec = NvrRecord.objects.get(site=self.site, removed_at__isnull=True)
+        self.assertEqual((rec.sn, rec.reason), ("AF1477606", NvrRecord.REASON_AUTO))
+        log = AuditLog.objects.get(action="nvr_swap", site=self.site)
+        self.assertIn("D94609125 → AF1477606", log.summary)
+        self.assertIsNone(log.user)
+
+    def test_flapping_read_resets(self):
+        self.site.nvr_sn = "D94609125"
+        self.site.save()
+        self.poll(self.FULL_NEW)
+        self.poll(self.FULL_OLD)
+        self.poll(self.FULL_NEW)
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.nvr_sn, "D94609125")
+
+    def test_unknown_format_only_shown(self):
+        self.site.nvr_sn = "D94609125"
+        self.site.save()
+        p = self.poll("XYZ-ABC")
+        self.poll("XYZ-ABC")
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.nvr_sn, "D94609125")
+        self.assertEqual(p.nvr_serial, "XYZ-ABC")

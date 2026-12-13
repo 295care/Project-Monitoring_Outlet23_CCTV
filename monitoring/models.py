@@ -248,8 +248,10 @@ class NvrRecord(models.Model):
     """Riwayat NVR yang pernah terpasang di sebuah site."""
 
     REASON_ADD_CAMERA = "kapasitas"
+    REASON_AUTO = "otomatis"
     REASON_CHOICES = [
         ("awal", "Data awal / impor"),
+        (REASON_AUTO, "Terdeteksi otomatis dari NVR"),
         (REASON_ADD_CAMERA, "Penambahan kamera melebihi kapasitas"),
         ("rusak", "NVR rusak"),
         ("hilang", "Unit hilang"),
@@ -293,6 +295,7 @@ class AuditLog(models.Model):
         ("maintenance", "Maintenance"),
         ("user", "Pengguna"),
         ("channel", "Nama kanal"),
+        ("nvr_sn", "SN NVR otomatis"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -477,6 +480,12 @@ class ChannelPoll(models.Model):
     error = models.CharField(max_length=200, blank=True)
     # Setelah login ditolak NVR, jeda dulu supaya IP server tidak dikunci NVR.
     retry_after = models.DateTimeField(null=True, blank=True)
+    # Identitas NVR yang terbaca dari /ISAPI/System/deviceInfo.
+    nvr_serial = models.CharField(max_length=80, blank=True)
+    nvr_model = models.CharField(max_length=60, blank=True)
+    serial_at = models.DateTimeField(null=True, blank=True)
+    # SN baru yang baru terbaca sekali; menunggu konfirmasi baca berikutnya.
+    pending_serial = models.CharField(max_length=40, blank=True)
 
 
 class ChannelStatus(models.Model):

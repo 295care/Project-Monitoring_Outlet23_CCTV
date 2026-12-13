@@ -146,6 +146,7 @@ install -m 644 "$APP_DIR/deploy/outlet23-catat.timer" /etc/systemd/system/outlet
 install -m 644 "$APP_DIR/deploy/outlet23-kanal.service" /etc/systemd/system/outlet23-kanal.service
 install -m 644 "$APP_DIR/deploy/outlet23-kanal.timer" /etc/systemd/system/outlet23-kanal.timer
 install -m 755 "$APP_DIR/deploy/outlet23-nvr-monitor" /usr/local/bin/outlet23-nvr-monitor
+install -m 755 "$APP_DIR/deploy/outlet23-akun-monitor" /usr/local/bin/outlet23-akun-monitor
 systemctl daemon-reload
 if grep -q '^STATUS_SOURCE=prometheus' "$ENV_FILE"; then
     systemctl enable --now outlet23-catat.timer >/dev/null

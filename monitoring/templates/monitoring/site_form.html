@@ -19,12 +19,25 @@
       {% include "monitoring/_field.html" with field=form.notes %}
       {% else %}
       {% include "monitoring/_field.html" with field=form.name %}
+      {% if site %}
       <div class="row">
         {% include "monitoring/_field.html" with field=form.router_number %}
         {% include "monitoring/_field.html" with field=form.nvr_host %}
         {% include "monitoring/_field.html" with field=form.nvr_port %}
       </div>
       {% include "monitoring/_field.html" with field=form.probe_target %}
+      {% else %}
+      {% include "monitoring/_field.html" with field=form.router_number %}
+      <p class="help auto-addr" id="auto-addr" data-probe-host="{{ form.probe_host }}" hidden></p>
+      <details class="adv"{% if form.nvr_host.errors or form.nvr_port.errors or form.probe_target.errors %} open{% endif %}>
+        <summary>Lanjutan: alamat NVR dan probe <span class="muted">(terisi otomatis dari nomor router)</span></summary>
+        <div class="row">
+          {% include "monitoring/_field.html" with field=form.nvr_host %}
+          {% include "monitoring/_field.html" with field=form.nvr_port %}
+        </div>
+        {% include "monitoring/_field.html" with field=form.probe_target %}
+      </details>
+      {% endif %}
       <div class="row">
         {% include "monitoring/_field.html" with field=form.nvr_sn %}
         {% include "monitoring/_field.html" with field=form.camera_count %}
@@ -57,3 +70,25 @@
   </aside>
 </div>
 {% endblock %}
+{% block scripts %}{% if not site %}
+<script>
+(function () {
+  var r = document.querySelector('[name="router_number"]'), out = document.getElementById("auto-addr");
+  if (!r || !out) return;
+  var host = out.getAttribute("data-probe-host");
+  function show() {
+    var n = parseInt(r.value, 10);
+    if (!(n > 0)) { out.hidden = true; return; }
+    var parts = [];
+    var h = document.querySelector('[name="nvr_host"]'), p = document.querySelector('[name="probe_target"]');
+    if (!h.value) parts.push(n < 156 ? "web NVR 192.168." + (30 + n) + ".100:80" : (n - 155 <= 255 ? "web NVR 17.16." + (n - 155) + ".100:80" : "web NVR harus diisi manual"));
+    if (!p.value && host) parts.push("probe " + host + ":" + (3880 + n));
+    out.textContent = parts.length ? "Otomatis: " + parts.join(" · ") : "";
+    out.hidden = !parts.length;
+  }
+  r.addEventListener("input", show);
+  document.querySelectorAll('[name="nvr_host"],[name="probe_target"]').forEach(function (x) { x.addEventListener("input", show); });
+  show();
+})();
+</script>
+{% endif %}{% endblock %}

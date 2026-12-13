@@ -527,3 +527,8 @@ a.cam-link:hover, a.chan-link:hover .cam-link { text-decoration: underline; }
   .switch[aria-checked="true"] .knob { transform: translateX(18px); }
 }
 .sn-auto { display: inline-block; margin-left: 6px; font-size: 10.5px; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #6fdc9f; border: 1px solid rgba(61,220,132,.35); border-radius: 9px; padding: 0 7px; vertical-align: 1px; }
+/* Form tambah site: alamat otomatis */
+.auto-addr { margin: -4px 0 0; color: #6fdc9f; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; }
+details.adv { border: 1px solid var(--line-2); border-radius: 6px; padding: 8px 12px; }
+details.adv > summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+details.adv[open] > summary { margin-bottom: 10px; }

@@ -10,6 +10,7 @@ echo "==> Memasang paket Python"
 install -m 755 deploy/outlet23-manage /usr/local/bin/outlet23-manage
 install -m 755 deploy/update.sh /usr/local/bin/outlet23-update
 install -m 755 deploy/outlet23-nvr-monitor /usr/local/bin/outlet23-nvr-monitor
+install -m 755 deploy/outlet23-akun-monitor /usr/local/bin/outlet23-akun-monitor
 echo "==> Memperbarui database"
 outlet23-manage migrate --noinput
 outlet23-manage setup_roles

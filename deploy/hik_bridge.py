@@ -77,6 +77,9 @@ def load_sdk():
             sdk.NET_DVR_SetSDKInitCfg(kind, create_string_buffer(p.encode()))
     if not sdk.NET_DVR_Init():
         die("SDK gagal dimulai")
+    log_dir = os.environ.get("HIK_SDK_LOG")
+    if log_dir:  # uji: catatan SDK ke folder ini
+        sdk.NET_DVR_SetLogToFile(3, create_string_buffer(log_dir.encode()), 0)
     sdk.NET_DVR_SetConnectTime(5000, 1)
     sdk.NET_DVR_SetReconnect(10000, 0)
     return sdk
@@ -104,40 +107,60 @@ def login(sdk, host, port):
     return uid, serial, ip_chans, start_d
 
 
-def raw_dump(sdk, uid, start_d, a):
-    """Simpan data mentah callback SDK ke file, lalu cetak jumlah per tipe data dan byte awalnya."""
-    stats, first = {}, {}
-    out = open(a.raw, "wb")
-
-    def on_data(handle, kind, buf, size, user):
-        data = ctypes.string_at(buf, size) if size else b""
-        n, b = stats.get(kind, (0, 0))
-        stats[kind] = (n + 1, b + size)
-        first.setdefault(kind, data[:24])
-        if kind != 1:
-            out.write(data)
-
-    cb = DATA_CB(on_data)
+def _open(sdk, uid, channel, stream_type, cb):
     pv = PreviewInfo()
-    pv.lChannel = start_d + a.channel - 1
-    pv.dwStreamType = 1
-    pv.dwLinkMode = 0
+    pv.lChannel = channel
+    pv.dwStreamType = stream_type  # 0 = main, 1 = sub
+    pv.dwLinkMode = 0              # TCP
     pv.bBlocked = 1
-    handle = sdk.NET_DVR_RealPlay_V40(uid, byref(pv), cb, None)
-    if handle < 0:
+    return sdk.NET_DVR_RealPlay_V40(uid, byref(pv), cb, None)
+
+
+def raw_dump(sdk, uid, start_d, a):
+    """Uji: coba beberapa cara membuka video, cetak jumlah data per tipe dan byte awalnya.
+
+    Data mentah cara pertama yang berhasil disimpan ke file a.raw.
+    """
+    channel = start_d + a.channel - 1
+    out = open(a.raw, "wb")
+    saved = {"done": False}
+    secs = a.seconds or 5
+    variants = [("sub-stream, callback biasa", 1, "v40"), ("main stream, callback biasa", 0, "v40"),
+                ("sub-stream, callback standar (RTP)", 1, "std")]
+    for label, stream_type, mode in variants:
+        stats, first = {}, {}
+
+        def on_data(handle, kind, buf, size, user):
+            data = ctypes.string_at(buf, size) if size else b""
+            n, b = stats.get(kind, (0, 0))
+            stats[kind] = (n + 1, b + size)
+            first.setdefault(kind, data[:24])
+            if kind != 1 and not saved["done"]:
+                out.write(data)
+
+        cb = DATA_CB(on_data)
+        handle = _open(sdk, uid, channel, stream_type, cb if mode == "v40" else None)
+        if handle < 0:
+            err = sdk.NET_DVR_GetLastError()
+            print(f"[{label}] gagal dibuka: {ERRORS.get(err, 'kode ' + str(err))}", flush=True)
+            continue
+        if mode == "std":
+            if not sdk.NET_DVR_SetStandardDataCallBack(handle, cb, 0):
+                print(f"[{label}] callback standar ditolak: kode {sdk.NET_DVR_GetLastError()}", flush=True)
+        time.sleep(secs)
         err = sdk.NET_DVR_GetLastError()
-        print(f"Video gagal dibuka: {ERRORS.get(err, 'kode ' + str(err))}")
-    else:
-        time.sleep(a.seconds or 8)
         sdk.NET_DVR_StopRealPlay(handle)
+        if not stats:
+            print(f"[{label}] tidak ada data (kode terakhir SDK {err})", flush=True)
+            continue
+        for kind in sorted(stats):
+            n, b = stats[kind]
+            print(f"[{label}] tipe data {kind}: {n} kali, {b} byte, awal {first[kind].hex()}", flush=True)
+        if any(k != 1 for k in stats):
+            saved["done"] = True
     sdk.NET_DVR_Logout(uid)
     sdk.NET_DVR_Cleanup()
     out.close()
-    if not stats:
-        print("Tidak ada data dari SDK sama sekali.")
-    for kind in sorted(stats):
-        n, b = stats[kind]
-        print(f"Tipe data {kind}: {n} kali, {b} byte, awal {first[kind].hex()}")
 
 
 def main():

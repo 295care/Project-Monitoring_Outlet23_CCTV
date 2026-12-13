@@ -124,7 +124,7 @@ SQLite menyimpan inventaris. Status dan jam pengecekan selalu dari Prometheus.
 
 - ID site (`S23-xxx`) dibuat dari nomor router dan menjadi kunci pencocokan bersama alamat NVR. Nama outlet tidak dipakai untuk mencocokkan karena ada nama yang sama di beberapa router.
 - Alamat `IP:port` web NVR tidak boleh dipakai dua site.
-- Alamat NVR harus berada di jaringan yang disetujui (`APPROVED_NETWORKS`). Bawaan: `192.168.0.0/16`, dan `17.16.0.0/16` hanya untuk router 156 ke atas. Mohon pastikan rentang kelas B ini benar (bukan `172.16.0.0/16`), lalu ubah env jika perlu.
+- Alamat NVR harus berada di jaringan yang disetujui (`APPROVED_NETWORKS`). Bawaan: `192.168.0.0/16`, dan `172.16.0.0/16` (rentang privat RFC 1918 kelas B) hanya untuk router 156 ke atas. Ubah env jika perlu.
 - SN NVR tidak boleh terpasang di dua site. Setelah site tersimpan, SN hanya bisa diganti lewat **Ganti NVR**, sehingga SN lama masuk riwayat beserta alasannya.
 - Jumlah kamera tidak boleh melebihi kapasitas kanal.
 - Setiap tambah, edit, ganti NVR, dan impor dicatat di audit log beserta akun pelakunya.
@@ -171,7 +171,7 @@ Lihat `.env.example` untuk daftar lengkap. Yang utama:
 | `DASHBOARD_REFRESH_SECONDS` | `30` | |
 | `HISTORY_BACKFILL_DAYS` | `15` | `catat_offline` pertama kali membaca mundur sejauh ini (samakan dengan retensi Prometheus) |
 | `HISTORY_STALE_MINUTES` | `30` | halaman History memberi peringatan jika perekam tidak jalan selama ini |
-| `APPROVED_NETWORKS` | `192.168.0.0/16,17.16.0.0/16@156` | `CIDR[@router_minimal]` |
+| `APPROVED_NETWORKS` | `192.168.0.0/16,172.16.0.0/16@156` | `CIDR[@router_minimal]` |
 
 ## Menu History (offline dan maintenance)
 

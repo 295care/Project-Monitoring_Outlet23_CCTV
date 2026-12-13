@@ -19,15 +19,16 @@ class NetworkTests(TestCase):
         self.assertIn("di luar jaringan", check_address("10.0.0.5", 1))
 
     def test_class_b_only_for_router_156_and_up(self):
-        self.assertIn("router 156", check_address("17.16.0.100", 155))
-        self.assertIsNone(check_address("17.16.0.100", 156))
+        self.assertIn("router 156", check_address("172.16.0.100", 155))
+        self.assertIsNone(check_address("172.16.0.100", 156))
+        self.assertIn("di luar jaringan", check_address("17.16.0.100", 156))
 
     def test_hostname_rejected(self):
         self.assertIn("IPv4", check_address("nvr.example.com", 1))
 
-    @override_settings(APPROVED_NETWORKS=["172.16.0.0/16@156"])
+    @override_settings(APPROVED_NETWORKS=["10.20.0.0/16@156"])
     def test_networks_configurable(self):
-        self.assertIsNone(check_address("172.16.0.100", 160))
+        self.assertIsNone(check_address("10.20.0.100", 160))
         self.assertIsNotNone(check_address("192.168.1.1", 160))
 
 

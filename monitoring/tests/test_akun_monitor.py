@@ -211,7 +211,7 @@ class SiteFormAutoTests(TestCase):
         self.client.force_login(self.admin)
         self.client.post(reverse("site_create"), {"name": "Baru B", "router_number": 160, "is_active": "on"})
         s = Site.objects.get(router_number=160)
-        self.assertEqual((s.nvr_host, s.probe_target), ("17.16.5.100", "203.0.113.5:4040"))
+        self.assertEqual((s.nvr_host, s.probe_target), ("172.16.5.100", "203.0.113.5:4040"))
 
     def test_manual_values_win(self):
         self.client.force_login(self.admin)

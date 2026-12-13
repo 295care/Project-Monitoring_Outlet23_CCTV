@@ -208,8 +208,8 @@ DURATION_CRIT_MINUTES = env_int("DURATION_CRIT_MINUTES", 60)
 CHANNEL_NEAR_FULL_REMAINING = env_int("CHANNEL_NEAR_FULL_REMAINING", 0)
 
 # Jaringan tujuan probe yang disetujui. Format: CIDR[@router_minimal], dipisah koma.
-# Contoh: "192.168.0.0/16, 17.16.0.0/16@156" artinya 17.16.x.x hanya untuk router >= 156.
-APPROVED_NETWORKS = env_list("APPROVED_NETWORKS", "192.168.0.0/16,17.16.0.0/16@156")
+# Contoh: "192.168.0.0/16, 172.16.0.0/16@156" artinya 172.16.x.x hanya untuk router >= 156.
+APPROVED_NETWORKS = env_list("APPROVED_NETWORKS", "192.168.0.0/16,172.16.0.0/16@156")
 
 LOGGING = {
     "version": 1,

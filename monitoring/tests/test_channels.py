@@ -276,6 +276,15 @@ class SnapshotTests(TestCase):
         self.client.get(self.url)
         self.assertEqual(FakeNvr.attempts, 0)  # dari cache, NVR tidak ditanya lagi
 
+    def test_hd_uses_main_stream_and_own_cache(self):
+        self.assertEqual(channels._snap_paths(3, hd=True)[0], "/ISAPI/Streaming/channels/301/picture")
+        self.client.force_login(self.op)
+        r = self.client.get(self.url + "?hd=1")
+        self.assertEqual(r.status_code, 200)
+        from django.core.cache import cache
+        self.assertIsNotNone(cache.get(f"snap:{self.site.pk}:1:hd"))
+        self.assertIsNone(cache.get(f"snap:{self.site.pk}:1"))
+
     def test_no_live_view_permission(self):
         FakeNvr.picture_forbidden = True
         self.client.force_login(self.op)

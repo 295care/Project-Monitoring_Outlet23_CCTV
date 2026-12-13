@@ -1,11 +1,36 @@
+from collections import Counter
+from datetime import datetime, timedelta
+
 from django import forms
 from django.core.exceptions import ValidationError
-
-from datetime import datetime, timedelta
 
 from django.utils import timezone
 
 from .models import CHANNEL_CHOICES, Maintenance, NvrRecord, OfflineEvent, Site, normalize_sn
+
+
+def default_probe_host():
+    """IP publik probe yang paling banyak dipakai site aktif (tidak ditulis di kode)."""
+    hosts = Counter(
+        t.rsplit(":", 1)[0]
+        for t in Site.objects.filter(closed_on__isnull=True).exclude(probe_target="").values_list("probe_target", flat=True)
+        if ":" in t
+    )
+    return hosts.most_common(1)[0][0] if hosts else ""
+
+
+def auto_address(router, probe_host):
+    """Pola alamat outlet: web NVR 192.168.(30+N).100:80 (router 156 ke atas: 17.16.(N-155).100),
+    probe <IP publik>:(3880+N)."""
+    if router < 156:
+        host = f"192.168.{30 + router}.100"
+    else:
+        host = f"17.16.{router - 155}.100" if router - 155 <= 255 else ""
+    return {
+        "nvr_host": host,
+        "nvr_port": 80,
+        "probe_target": f"{probe_host}:{3880 + router}" if probe_host and 3880 + router <= 65535 else "",
+    }
 
 
 class SiteForm(forms.ModelForm):
@@ -36,6 +61,18 @@ class SiteForm(forms.ModelForm):
         if self.instance.pk:
             self.fields["nvr_sn"].disabled = True
             self.fields["nvr_sn"].help_text = "Ganti SN lewat tombol Ganti NVR supaya riwayat tercatat."
+        else:
+            # Site baru: cukup nama + nomor router; alamat diisi otomatis dari pola nomor router.
+            self.fields["nvr_host"].required = False
+            self.fields["nvr_port"].required = False
+            self.fields["nvr_host"].help_text = ("Kosongkan untuk otomatis: 192.168.(30 + nomor router).100, "
+                                                 "router 156 ke atas 17.16.(nomor router − 155).100")
+            host = default_probe_host()
+            self.fields["probe_target"].help_text = (
+                f"Kosongkan untuk otomatis: {host}:(3880 + nomor router)" if host
+                else "IP publik dan port yang dicek Prometheus, mis. 203.0.113.10:3881.")
+            self.fields["nvr_sn"].help_text = "Boleh kosong. Untuk site uji coba kamera, SN terisi otomatis dari NVR."
+            self.probe_host = host
         self.fields["name"].required = True
 
     def clean_nvr_sn(self):
@@ -45,6 +82,16 @@ class SiteForm(forms.ModelForm):
         data = super().clean()
         router = data.get("router_number")
         if not self.instance.pk and router:
+            auto = auto_address(router, self.probe_host)
+            if not data.get("nvr_host"):
+                if auto["nvr_host"]:
+                    data["nvr_host"] = auto["nvr_host"]
+                else:
+                    self.add_error("nvr_host", "Nomor router terlalu besar untuk pola otomatis; isi IP web NVR.")
+            if not data.get("nvr_port"):
+                data["nvr_port"] = 80
+            if not data.get("probe_target") and auto["probe_target"]:
+                data["probe_target"] = auto["probe_target"]
             site_id = f"S23-{router:03d}"
             if Site.objects.filter(site_id=site_id).exists():
                 self.add_error("router_number", f"ID site {site_id} sudah ada.")

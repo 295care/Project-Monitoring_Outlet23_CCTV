@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Buat akun lihat-saja "monitor" di banyak NVR sekaligus (lihat: outlet23-akun-monitor --help).
+# Password admin NVR diketik saat perintah berjalan, tidak tampil dan tidak disimpan di mana pun.
+# Contoh:
+#   sudo outlet23-akun-monitor --coba               # cek login admin saja, tidak mengubah NVR
+#   sudo outlet23-akun-monitor --router 3 4 7       # coba di beberapa NVR dulu
+#   sudo outlet23-akun-monitor --beda 19            # semua NVR, router 19 password admin berbeda
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo outlet23-akun-monitor $*"; exit 1; }
+[ -f /etc/outlet23/nvr-monitor.env ] || { echo "Akun monitor belum diatur. Jalankan dulu: sudo outlet23-nvr-monitor"; exit 1; }
+cd /srv/outlet23
+exec runuser -u outlet23 -- /bin/sh -c '
+    set -a; . /etc/outlet23/outlet23.env; . /etc/outlet23/nvr-monitor.env; set +a
+    exec /srv/outlet23/.venv/bin/python /srv/outlet23/manage.py akun_monitor "$@"
+' outlet23-akun-monitor "$@"

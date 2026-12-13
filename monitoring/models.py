@@ -296,6 +296,7 @@ class AuditLog(models.Model):
         ("user", "Pengguna"),
         ("channel", "Nama kanal"),
         ("nvr_sn", "SN NVR otomatis"),
+        ("monitor", "Akun monitor NVR"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)

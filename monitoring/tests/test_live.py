@@ -111,3 +111,23 @@ class WebLiveTests(TestCase):
             self.site.save()
             self.client.get(url + "?live=1")
             self.assertFalse(snap.call_args.kwargs["live"])  # bukan outlet live: cache biasa
+
+
+class ProbeWebTests(TestCase):
+    def test_probe_reports_each_check(self):
+        import threading
+        from http.server import HTTPServer
+
+        from monitoring.tests.test_channels import FakeNvr
+        srv = HTTPServer(("127.0.0.1", 0), FakeNvr)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            site = Site.objects.create(site_id="S23-001", name="Uji", router_number=1, nvr_host="192.168.31.100",
+                                       probe_target=f"127.0.0.1:{srv.server_port}")
+            lines = live.probe_web(site, ("monitor", "Rahasia-123"))
+        finally:
+            srv.shutdown()
+        text = "\n".join(lines)
+        self.assertIn("httpPreview", text)
+        self.assertIn("Port SDK iVMS 127.0.0.1:8001", text)
+        self.assertIn("foto per detik", text)

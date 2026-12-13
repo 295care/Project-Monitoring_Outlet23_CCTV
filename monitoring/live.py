@@ -146,6 +146,14 @@ def probe_web(site, creds, channel=1):
                 return out
         except Exception as e:  # waktu habis, koneksi putus
             out.append(f"{label}: tidak ({type(e).__name__})")
+    # Port SDK Hikvision (dipakai iVMS): 8000 + nomor router. Hanya cek koneksi TCP, tanpa login.
+    import socket
+    sdk = 8000 + site.router_number
+    try:
+        with socket.create_connection((public_host(site), sdk), timeout=5):
+            out.append(f"Port SDK iVMS {public_host(site)}:{sdk}: terbuka")
+    except OSError as e:
+        out.append(f"Port SDK iVMS {public_host(site)}:{sdk}: tidak terbuka ({type(e).__name__})")
     times, size = [], 0
     for _ in range(5):
         t0 = time.monotonic()

@@ -527,7 +527,7 @@ def save_aliases(site, user, names):
 # disimpan sebentar di cache memori lalu dibuang. Tidak ada foto yang disimpan permanen.
 
 SNAP_TTL = 15          # detik; permintaan berulang dalam rentang ini memakai foto yang sama
-LIVE_TTL = 0.4         # mode live lewat port web: foto diperbarui sekitar 2x per detik
+LIVE_TTL = 0.15        # mode live lewat port web: 2 permintaan bergantian, sekitar 4-5 foto per detik
 SNAP_MAX = 3_000_000   # batas ukuran foto
 
 

@@ -13,7 +13,7 @@ EnvironmentFile=/etc/outlet23/outlet23.env
 # Akun monitor NVR (hanya-lihat) untuk foto cuplikan kamera; opsional.
 EnvironmentFile=-/etc/outlet23/nvr-monitor.env
 ExecStart=/srv/outlet23/.venv/bin/gunicorn config.wsgi:application \
-    --bind 127.0.0.1:${OUTLET23_PORT} --workers 2 --timeout 60 \
+    --bind 127.0.0.1:${OUTLET23_PORT} --workers 2 --threads 4 --timeout 60 \
     --access-logfile - --error-logfile -
 Restart=on-failure
 RestartSec=5

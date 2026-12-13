@@ -179,5 +179,5 @@ def probe_web(site, creds, channel=1):
         times.append(time.monotonic() - t0)
     avg = sum(times) / len(times)
     out.append(f"Foto cepat (mode lewat port web): rata-rata {avg:.1f} dtk per foto, {size // 1024} KB"
-               f" -> sekitar {min(1 / avg, 1):.1f} foto per detik")
+               f" -> sekitar {min(1 / avg, 2):.1f} foto per detik")
     return out

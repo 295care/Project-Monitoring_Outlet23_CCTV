@@ -104,6 +104,42 @@ def login(sdk, host, port):
     return uid, serial, ip_chans, start_d
 
 
+def raw_dump(sdk, uid, start_d, a):
+    """Simpan data mentah callback SDK ke file, lalu cetak jumlah per tipe data dan byte awalnya."""
+    stats, first = {}, {}
+    out = open(a.raw, "wb")
+
+    def on_data(handle, kind, buf, size, user):
+        data = ctypes.string_at(buf, size) if size else b""
+        n, b = stats.get(kind, (0, 0))
+        stats[kind] = (n + 1, b + size)
+        first.setdefault(kind, data[:24])
+        if kind != 1:
+            out.write(data)
+
+    cb = DATA_CB(on_data)
+    pv = PreviewInfo()
+    pv.lChannel = start_d + a.channel - 1
+    pv.dwStreamType = 1
+    pv.dwLinkMode = 0
+    pv.bBlocked = 1
+    handle = sdk.NET_DVR_RealPlay_V40(uid, byref(pv), cb, None)
+    if handle < 0:
+        err = sdk.NET_DVR_GetLastError()
+        print(f"Video gagal dibuka: {ERRORS.get(err, 'kode ' + str(err))}")
+    else:
+        time.sleep(a.seconds or 8)
+        sdk.NET_DVR_StopRealPlay(handle)
+    sdk.NET_DVR_Logout(uid)
+    sdk.NET_DVR_Cleanup()
+    out.close()
+    if not stats:
+        print("Tidak ada data dari SDK sama sekali.")
+    for kind in sorted(stats):
+        n, b = stats[kind]
+        print(f"Tipe data {kind}: {n} kali, {b} byte, awal {first[kind].hex()}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", required=True)
@@ -112,6 +148,7 @@ def main():
     ap.add_argument("--output")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--seconds", type=int, default=0, help="berhenti setelah N detik (untuk uji)")
+    ap.add_argument("--raw", help="uji: simpan data mentah dari SDK ke file (tanpa ffmpeg) dan tampilkan ringkasannya")
     a = ap.parse_args()
 
     sdk = load_sdk()
@@ -121,6 +158,8 @@ def main():
         sdk.NET_DVR_Logout(uid)
         sdk.NET_DVR_Cleanup()
         return
+    if a.raw:
+        return raw_dump(sdk, uid, start_d, a)
     if not a.output:
         die("--output wajib diisi")
 
@@ -129,7 +168,7 @@ def main():
     else:  # uji: simpan ke file
         out_args = ["-y", "-f", "mpegts", a.output]
     ff = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
-                           "-probesize", "1000000", "-analyzeduration", "1000000", "-f", "mpeg", "-i", "pipe:0",
+                           "-probesize", "5000000", "-analyzeduration", "5000000", "-f", "mpeg", "-i", "pipe:0",
                            "-map", "0:v:0", "-c", "copy"] + out_args, stdin=subprocess.PIPE)
     print(f"hik_bridge: kanal {a.channel} (SDK {start_d + a.channel - 1}) dibuka", file=sys.stderr, flush=True)
     t_start = time.monotonic()

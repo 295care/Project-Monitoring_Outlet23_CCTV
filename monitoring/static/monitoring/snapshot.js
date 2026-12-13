@@ -227,7 +227,7 @@
     paintLive(text);
   }
 
-  // Mode live lewat port web: foto sub-stream diambil berurutan (~1 per detik), bukan video.
+  // Mode live lewat port web: foto sub-stream diambil berurutan (~2 per detik), bukan video.
   function webLive(img, onState) {
     var stopped = false, fails = 0, frames = 0, t0 = Date.now(), big = box.querySelector("img"), timer = null;
     function next() {
@@ -257,7 +257,7 @@
         })
         .then(function () {
           if (stopped || fails >= 3) return;
-          timer = setTimeout(next, Math.max(0, 900 - (Date.now() - started)));
+          timer = setTimeout(next, Math.max(0, 450 - (Date.now() - started)));
         });
     }
     onState("connecting");

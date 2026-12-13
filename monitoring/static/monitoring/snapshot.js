@@ -114,6 +114,8 @@
 
   // --- Foto diperbesar (lightbox): klik foto, panah kiri/kanan pindah kanal, Esc tutup ---
   var box = null, cur = -1, hdUrl = null;
+  // Live view (uji coba): satu kamera, berhenti sendiri setelah LIVE_MAX detik.
+  var LIVE_MAX = 180, live = null, liveLeft = 0, liveTick = null;
 
   function camLabel(img) {
     var cam = img.closest(".cam"), t = cam && cam.querySelector(".t");
@@ -128,15 +130,17 @@
     box.setAttribute("aria-label", "Foto kamera diperbesar");
     box.innerHTML =
       '<div class="lb-top"><b class="lb-title m"></b><span class="lb-state tiny muted"></span>' +
-      '<span class="lb-tools"><button type="button" class="btn small lb-refresh">⟳ Perbarui</button>' +
+      '<span class="lb-tools"><button type="button" class="btn small primary lb-live" hidden>▶ Live</button>' +
+      '<button type="button" class="btn small lb-refresh">⟳ Perbarui</button>' +
       '<button type="button" class="btn small lb-close" aria-label="Tutup">✕</button></span></div>' +
       '<div class="lb-stage"><button type="button" class="lb-nav prev" aria-label="Kanal sebelumnya">‹</button>' +
-      '<img alt=""><button type="button" class="lb-nav next" aria-label="Kanal berikutnya">›</button></div>' +
+      '<img alt=""><video class="lb-video" muted playsinline hidden></video><button type="button" class="lb-nav next" aria-label="Kanal berikutnya">›</button></div>' +
       '<div class="lb-hint tiny muted">← → pindah kanal · Esc tutup</div>';
     document.body.appendChild(box);
     box.querySelector(".lb-close").addEventListener("click", closeBox);
     box.addEventListener("cancel", function (e) { e.preventDefault(); closeBox(); });  // Esc
     box.querySelector(".lb-refresh").addEventListener("click", function () { loadHd(true); });
+    box.querySelector(".lb-live").addEventListener("click", function () { if (live) stopLive("Live dihentikan"); else startLive(); });
     box.querySelector(".prev").addEventListener("click", function () { step(-1); });
     box.querySelector(".next").addEventListener("click", function () { step(1); });
     box.addEventListener("click", function (e) { if (e.target === box || e.target.classList.contains("lb-stage")) closeBox(); });
@@ -152,6 +156,7 @@
       if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
     });
     box.addEventListener("close", function () {
+      stopLive();
       if (hdUrl) { URL.revokeObjectURL(hdUrl); hdUrl = null; }
       box.querySelector("img").removeAttribute("src");
     });
@@ -203,8 +208,49 @@
       .catch(function () { if (want === cur) state.textContent = force ? "Gagal memuat, coba lagi" : "Menampilkan foto kecil (resolusi penuh tidak tersedia)"; });
   }
 
+  function mmss(n) { return Math.floor(n / 60) + ":" + (n % 60 < 10 ? "0" : "") + (n % 60); }
+
+  function paintLive(text) {
+    var btn = box.querySelector(".lb-live");
+    btn.textContent = live ? "■ Stop live" : "▶ Live";
+    btn.classList.toggle("primary", !live);
+    box.querySelector(".lb-refresh").hidden = !!live;
+    if (text !== undefined) box.querySelector(".lb-state").textContent = text;
+  }
+
+  function stopLive(text) {
+    clearInterval(liveTick); liveTick = null;
+    if (live) { live.stop(); live = null; }
+    if (!box) return;
+    var v = box.querySelector(".lb-video"), big = box.querySelector("img");
+    v.hidden = true; big.hidden = false;
+    paintLive(text);
+  }
+
+  function startLive() {
+    var img = imgs[cur], src = img.getAttribute("data-live");
+    if (!src || !window.Outlet23Live || !window.Outlet23Live.supported) return;
+    var v = box.querySelector(".lb-video"), big = box.querySelector("img"), want = cur;
+    liveLeft = LIVE_MAX;
+    live = window.Outlet23Live.start(v, src, function (kind, text) {
+      if (want !== cur) return;
+      if (kind === "connecting") paintLive("Menyambung ke kamera…");
+      else if (kind === "playing") {
+        v.hidden = false; big.hidden = true;
+        paintLive("● Live · berhenti otomatis " + mmss(liveLeft));
+      } else if (kind === "error") { live = null; stopLive(text + " · menampilkan foto"); }
+    });
+    paintLive("Menyambung ke kamera…");
+    liveTick = setInterval(function () {
+      liveLeft -= 1;
+      if (liveLeft <= 0) return stopLive("Live berhenti otomatis setelah " + (LIVE_MAX / 60) + " menit. Klik ▶ Live untuk menonton lagi.");
+      if (!v.hidden) box.querySelector(".lb-state").textContent = "● Live · berhenti otomatis " + mmss(liveLeft);
+    }, 1000);
+  }
+
   function show(i, anim) {
     if (!box) buildBox();
+    stopLive();
     cur = i;
     var img = imgs[i];
     box.querySelector(".lb-title").textContent = camLabel(img);
@@ -214,6 +260,8 @@
     if (anim) slide(big, anim);
     var many = available().length > 1;
     box.querySelectorAll(".lb-nav").forEach(function (b) { b.hidden = !many; });
+    var canLive = !!img.getAttribute("data-live") && !!window.Outlet23Live && window.Outlet23Live.supported;
+    box.querySelector(".lb-live").hidden = !canLive;
     if (!box.open) box.showModal();
     loadHd(false);
   }
@@ -233,6 +281,7 @@
     try { on = window.localStorage.getItem(KEY) === "1"; } catch (e) { on = false; }
   }
   document.addEventListener("visibilitychange", function () {
+    if (document.hidden && live) stopLive("Live dihentikan karena tab ditinggal");
     if (!document.hidden && on && lastAt && (Date.now() - lastAt) / 1000 >= EVERY) loadAll();
     paint();
   });

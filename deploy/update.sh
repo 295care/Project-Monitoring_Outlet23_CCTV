@@ -11,6 +11,7 @@ install -m 755 deploy/outlet23-manage /usr/local/bin/outlet23-manage
 install -m 755 deploy/update.sh /usr/local/bin/outlet23-update
 install -m 755 deploy/outlet23-nvr-monitor /usr/local/bin/outlet23-nvr-monitor
 install -m 755 deploy/outlet23-akun-monitor /usr/local/bin/outlet23-akun-monitor
+install -m 755 deploy/outlet23-live /usr/local/bin/outlet23-live
 echo "==> Memperbarui database"
 outlet23-manage migrate --noinput
 outlet23-manage setup_roles
@@ -28,3 +29,4 @@ systemctl restart outlet23
 [ -f /etc/outlet23/nvr-monitor.env ] && systemctl enable --now outlet23-kanal.timer >/dev/null 2>&1 || true
 sleep 2
 systemctl is-active --quiet outlet23 && echo "Selesai. Layanan berjalan." || { journalctl -u outlet23 -n 40 --no-pager; exit 1; }
+echo "Versi terpasang: $(git log --oneline -1)"

@@ -61,6 +61,8 @@ class Site(models.Model):
         "Kapasitas kanal", choices=CHANNEL_CHOICES, null=True, blank=True
     )
     camera_count = models.PositiveSmallIntegerField("Jumlah kamera", null=True, blank=True)
+    # Uji coba live view: port publik yang diteruskan router ke port video (RTSP 554) NVR.
+    live_port = models.PositiveIntegerField("Port video publik (uji coba live)", null=True, blank=True)
     is_active = models.BooleanField(
         "Aktif dipantau", default=True,
         help_text="Matikan untuk site seperti unit hilang. Site nonaktif tidak dihitung Offline.",

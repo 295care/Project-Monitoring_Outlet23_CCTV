@@ -24,7 +24,7 @@
   <div class="chan-grid">
     {% for r in chan_rows %}
     <div class="cam {% if r.online %}ok{% else %}down{% endif %}">
-      {% if r.online %}<div class="snap"><img data-snap="{% url 'site_channel_snapshot' site.pk r.channel %}" alt="Cuplikan CH{{ r.channel }} {{ r.label }}"><span class="snap-msg">Memuat foto…</span></div>
+      {% if r.online %}<div class="snap"><img data-snap="{% url 'site_channel_snapshot' site.pk r.channel %}"{% if site.live_port %} data-live="s{{ site.pk }}c{{ r.channel }}"{% endif %} alt="Cuplikan CH{{ r.channel }} {{ r.label }}"><span class="snap-msg">Memuat foto…</span></div>
       {% else %}<div class="snap off"><span class="snap-msg">Tidak ada video</span></div>{% endif %}
       <div class="t"><b class="m">CH{{ r.channel }}</b><span title="{% if r.alias %}Nama di CMS · di NVR: {{ r.name|default:'—' }}{% else %}Nama dari NVR{% endif %}">{{ r.label|default:"—" }}</span></div>
       <div class="s">{% if r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>

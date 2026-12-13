@@ -218,6 +218,23 @@ def site_cameras(request, pk):
     return render(request, "monitoring/site_cameras.html", ctx)
 
 
+@never_cache
+def live_auth(request):
+    """Dipanggil nginx (auth_request) sebelum meneruskan /live/ws ke relay video.
+
+    Hanya mengembalikan kode status: 204 boleh, 401 belum login, 403 tidak boleh.
+    """
+    from urllib.parse import parse_qs, urlsplit
+
+    from . import live
+
+    if not request.user.is_authenticated:
+        return HttpResponse(status=401)
+    uri = request.META.get("HTTP_X_ORIGINAL_URI", "")
+    src = (parse_qs(urlsplit(uri).query).get("src") or [""])[0]
+    return HttpResponse(status=204 if live.allowed(request.user, src) else 403)
+
+
 @viewer_required
 @never_cache
 def site_channel_snapshot(request, pk, ch):

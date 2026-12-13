@@ -3,6 +3,7 @@ Uji coba live view (dijalankan lewat: sudo outlet23-live ...).
 
     python manage.py live_view --aktifkan 61 102 149          # lewat port web NVR (foto ~1 detik)
     python manage.py live_view --aktifkan 61:5601 102:5642   # video asli: router:port RTSP publik
+    python manage.py live_view --aktifkan 61:sdk 102:sdk     # video asli lewat port iVMS (8000 + router)
     python manage.py live_view --uji 61 102 149              # cek dukungan video lewat port web (baca-saja)
     python manage.py live_view --nonaktifkan 61
     python manage.py live_view --daftar
@@ -16,16 +17,24 @@ from monitoring.models import Site
 
 
 def _pair(text):
+    """(router, port, sdk) dari '61', '61:5601', '61:sdk' atau '61:sdk:8061'."""
     try:
         if ":" not in text:
-            return int(text), live.WEB
+            return int(text), live.WEB, False
+        parts = text.split(":")
+        router = int(parts[0])
+        if parts[1].lower() == "sdk":
+            port = int(parts[2]) if len(parts) > 2 else live.SDK_BASE_PORT + router
+            if not 1 <= port <= 65535:
+                raise CommandError(f"Port tidak valid: {port}")
+            return router, port, True
         router, port = text.split(":")
         router, port = int(router), int(port)
     except ValueError:
         raise CommandError(f"Format salah: {text}. Contoh: 61 (lewat port web) atau 61:5601 (router:port video)")
     if not 1 <= port <= 65535:
         raise CommandError(f"Port tidak valid: {port}")
-    return router, port
+    return router, port, False
 
 
 class Command(BaseCommand):
@@ -37,6 +46,7 @@ class Command(BaseCommand):
         parser.add_argument("--daftar", action="store_true")
         parser.add_argument("--config", action="store_true")
         parser.add_argument("--uji", nargs="+", type=int, metavar="ROUTER")
+        parser.add_argument("--alamat", type=int, metavar="ROUTER", help="cetak alamat publik (ip:port web)")
 
     def _site(self, router):
         site = Site.objects.filter(router_number=router, closed_on__isnull=True).first()
@@ -52,6 +62,12 @@ class Command(BaseCommand):
             text, _ = live.build_config(creds)
             self.stdout.write(text, ending="")
             return
+        if o["alamat"]:
+            site = self._site(o["alamat"])
+            if not site.probe_target:
+                raise CommandError(f"{site} belum punya alamat publik.")
+            self.stdout.write(site.probe_target)
+            return
         if o["uji"]:
             creds = channels.credentials()
             if creds is None:
@@ -63,17 +79,17 @@ class Command(BaseCommand):
                     self.stdout.write(f"   {line}")
             return
         for item in o["aktifkan"] or []:
-            router, port = _pair(item)
+            router, port, sdk = _pair(item)
             site = self._site(router)
             if not site.probe_target:
                 raise CommandError(f"{site} belum punya alamat publik.")
-            site.live_port = port
-            site.save(update_fields=["live_port", "updated_at"])
+            site.live_port, site.live_sdk = port, sdk
+            site.save(update_fields=["live_port", "live_sdk", "updated_at"])
             self.stdout.write(f"Live aktif: {site} · {live.mode_label(site)}")
         for router in o["nonaktifkan"] or []:
             site = self._site(router)
-            site.live_port = None
-            site.save(update_fields=["live_port", "updated_at"])
+            site.live_port, site.live_sdk = None, False
+            site.save(update_fields=["live_port", "live_sdk", "updated_at"])
             self.stdout.write(f"Live nonaktif: {site}")
         if o["daftar"] or not (o["aktifkan"] or o["nonaktifkan"]):
             sites = list(live.live_sites())

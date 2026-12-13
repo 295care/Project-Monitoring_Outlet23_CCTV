@@ -8,6 +8,10 @@ After=network.target
 User=outlet23
 Group=outlet23
 WorkingDirectory=/tmp
+# Akun monitor untuk penghubung SDK (hik_bridge.py), tidak ditulis di konfigurasi relay.
+EnvironmentFile=-/etc/outlet23/nvr-monitor.env
+Environment=HCNETSDK_DIR=/opt/hcnetsdk/lib
+Environment=LD_LIBRARY_PATH=/opt/hcnetsdk/lib:/opt/hcnetsdk/lib/HCNetSDKCom
 ExecStart=/usr/local/bin/go2rtc -config /etc/outlet23/go2rtc.yaml
 Restart=on-failure
 RestartSec=5

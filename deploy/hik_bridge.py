@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""
+Penghubung live view lewat port SDK Hikvision (port iVMS, 8000 + nomor router).
+
+Dijalankan oleh relay go2rtc (sumber "exec:") saat ada yang menonton, dan berhenti
+saat penonton terakhir pergi. Memakai SDK resmi Hikvision (HCNetSDK, Linux 64-bit) yang
+dipasang di /opt/hcnetsdk/lib dengan: sudo outlet23-live --pasang-sdk "<link unduhan>".
+
+  hik_bridge.py --host 157.15.139.5 --port 8061 --channel 1 --output rtsp://127.0.0.1:8554/...
+  hik_bridge.py --host 157.15.139.5 --port 8061 --check      # uji login saja, lalu keluar
+
+Login memakai akun lihat-saja (NVR_MONITOR_USER / NVR_MONITOR_PASSWORD dari
+/etc/outlet23/nvr-monitor.env), satu kali per pemutaran; login gagal = langsung berhenti,
+tidak dicoba ulang (supaya IP server tidak dikunci NVR). Tidak ada perintah yang mengubah NVR.
+Video: sub-stream, data MPEG-PS dari SDK diteruskan ke ffmpeg (-c copy, tanpa encode ulang).
+"""
+
+import argparse
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_char, c_int, c_long, c_ubyte,
+                    c_uint, c_uint16, c_void_p, create_string_buffer)
+
+SDK_DIR = os.environ.get("HCNETSDK_DIR", "/opt/hcnetsdk/lib")
+FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
+IDLE_LIMIT = 20  # detik tanpa data -> berhenti
+
+ERRORS = {1: "password salah", 7: "tidak bisa terhubung ke NVR", 10: "waktu habis", 23: "tidak didukung",
+          153: "akun dikunci NVR sementara", 47: "akun tidak ada", 152: "nama akun salah"}
+
+
+class LoginInfo(Structure):  # NET_DVR_USER_LOGIN_INFO
+    _fields_ = [("sDeviceAddress", c_char * 129), ("byUseTransport", c_ubyte), ("wPort", c_uint16),
+                ("sUserName", c_char * 64), ("sPassword", c_char * 64), ("cbLoginResult", c_void_p),
+                ("pUser", c_void_p), ("bUseAsynLogin", c_int), ("byProxyType", c_ubyte), ("byUseUTCTime", c_ubyte),
+                ("byLoginMode", c_ubyte), ("byHttps", c_ubyte), ("iProxyID", c_int), ("byVerifyMode", c_ubyte),
+                ("byRes3", c_ubyte * 119)]
+
+
+class PreviewInfo(Structure):  # NET_DVR_PREVIEWINFO
+    _fields_ = [("lChannel", c_int), ("dwStreamType", c_uint), ("dwLinkMode", c_uint), ("hPlayWnd", c_void_p),
+                ("bBlocked", c_uint), ("bPassbackRecord", c_uint), ("byPreviewMode", c_ubyte),
+                ("byStreamID", c_ubyte * 32), ("byProtoType", c_ubyte), ("byRes1", c_ubyte),
+                ("byVideoCodingType", c_ubyte), ("dwDisplayBufNum", c_uint), ("byNPQMode", c_ubyte),
+                ("byRecvMetaData", c_ubyte), ("byDataType", c_ubyte), ("byRes", c_ubyte * 213)]
+
+
+class SdkPath(Structure):  # NET_DVR_LOCAL_SDK_PATH
+    _fields_ = [("sPath", c_char * 256), ("byRes", c_ubyte * 128)]
+
+
+DATA_CB = CFUNCTYPE(None, c_long, c_uint, POINTER(c_ubyte), c_uint, c_void_p)
+
+
+def die(msg, code=1):
+    print(f"hik_bridge: {msg}", file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+def load_sdk():
+    lib_path = os.path.join(SDK_DIR, "libhcnetsdk.so")
+    if not os.path.exists(lib_path):
+        die(f"SDK belum dipasang ({lib_path} tidak ada). Jalankan: sudo outlet23-live --pasang-sdk \"<link>\"")
+    sdk = ctypes.CDLL(lib_path)
+    path = SdkPath()
+    path.sPath = SDK_DIR.encode()
+    sdk.NET_DVR_SetSDKInitCfg(2, byref(path))  # lokasi HCNetSDKCom
+    for kind, name in ((3, "libcrypto.so.1.1"), (4, "libssl.so.1.1")):
+        p = os.path.join(SDK_DIR, name)
+        if os.path.exists(p):
+            sdk.NET_DVR_SetSDKInitCfg(kind, create_string_buffer(p.encode()))
+    if not sdk.NET_DVR_Init():
+        die("SDK gagal dimulai")
+    sdk.NET_DVR_SetConnectTime(5000, 1)
+    sdk.NET_DVR_SetReconnect(10000, 0)
+    return sdk
+
+
+def login(sdk, host, port):
+    user = os.environ.get("NVR_MONITOR_USER", "")
+    pw = os.environ.get("NVR_MONITOR_PASSWORD", "")
+    if not user or not pw:
+        die("akun monitor belum diatur (sudo outlet23-nvr-monitor)")
+    info = LoginInfo()
+    info.sDeviceAddress = host.encode()
+    info.wPort = port
+    info.sUserName = user.encode()
+    info.sPassword = pw.encode()
+    dev = (c_ubyte * 1024)()  # NET_DVR_DEVICEINFO_V40 (ruang lebih)
+    uid = sdk.NET_DVR_Login_V40(byref(info), dev)
+    if uid < 0:
+        err = sdk.NET_DVR_GetLastError()
+        sdk.NET_DVR_Cleanup()
+        die(f"login gagal: {ERRORS.get(err, 'kode ' + str(err))}")
+    serial = bytes(dev[0:48]).split(b"\0")[0].decode("ascii", "replace")
+    ip_chans = dev[55] + 256 * dev[68]
+    start_d = dev[66] or 1
+    return uid, serial, ip_chans, start_d
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", required=True)
+    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--channel", type=int, default=1)
+    ap.add_argument("--output")
+    ap.add_argument("--check", action="store_true")
+    a = ap.parse_args()
+
+    sdk = load_sdk()
+    uid, serial, ip_chans, start_d = login(sdk, a.host, a.port)
+    if a.check:
+        print(f"Login SDK OK · {ip_chans} kanal IP (mulai {start_d}) · SN {serial}")
+        sdk.NET_DVR_Logout(uid)
+        sdk.NET_DVR_Cleanup()
+        return
+    if not a.output:
+        die("--output wajib diisi")
+
+    ff = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
+                           "-probesize", "1000000", "-analyzeduration", "1000000", "-f", "mpeg", "-i", "pipe:0",
+                           "-map", "0:v:0", "-c", "copy", "-rtsp_transport", "tcp", "-f", "rtsp", a.output],
+                          stdin=subprocess.PIPE)
+    state = {"last": time.monotonic(), "broken": False}
+    lock = threading.Lock()
+
+    def on_data(handle, kind, buf, size, user):
+        if kind != 2 or size == 0 or state["broken"]:  # 1 = header Hikvision (dilewati), 2 = data video
+            return
+        try:
+            with lock:
+                ff.stdin.write(ctypes.string_at(buf, size))
+            state["last"] = time.monotonic()
+        except (BrokenPipeError, ValueError, OSError):
+            state["broken"] = True
+
+    cb = DATA_CB(on_data)
+    pv = PreviewInfo()
+    pv.lChannel = start_d + a.channel - 1
+    pv.dwStreamType = 1  # sub-stream
+    pv.dwLinkMode = 0    # TCP
+    pv.bBlocked = 1
+    handle = sdk.NET_DVR_RealPlay_V40(uid, byref(pv), cb, None)
+    stop = {"now": False}
+
+    def cleanup(*_):
+        stop["now"] = True
+
+    signal.signal(signal.SIGTERM, cleanup)
+    signal.signal(signal.SIGINT, cleanup)
+    code = 0
+    if handle < 0:
+        err = sdk.NET_DVR_GetLastError()
+        print(f"hik_bridge: video gagal dibuka: {ERRORS.get(err, 'kode ' + str(err))}", file=sys.stderr)
+        code = 1
+    else:
+        while not stop["now"] and not state["broken"] and ff.poll() is None:
+            if time.monotonic() - state["last"] > IDLE_LIMIT:
+                print("hik_bridge: tidak ada data video, berhenti", file=sys.stderr)
+                code = 1
+                break
+            time.sleep(0.5)
+        sdk.NET_DVR_StopRealPlay(handle)
+    sdk.NET_DVR_Logout(uid)
+    sdk.NET_DVR_Cleanup()
+    try:
+        ff.stdin.close()
+    except OSError:
+        pass
+    try:
+        ff.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        ff.kill()
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

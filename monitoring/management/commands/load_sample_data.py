@@ -45,7 +45,7 @@ class Command(BaseCommand):
 
         for i, name in enumerate(NAMES, start=1):
             router = i if i < 38 else 155 + (i - 37)  # tiga site terakhir: router 156+ (jaringan kelas B)
-            host = f"192.168.{30 + router}.100" if router < 156 else f"17.16.{router - 155}.100"
+            host = f"192.168.{30 + router}.100" if router < 156 else f"172.16.{router - 155}.100"
             cap = 16 if i % 13 == 0 else 8 if i % 6 == 0 else 4
             cams = cap if i % 7 == 0 else max(1, cap - 1 - i % 2)
             sn = "" if i % 11 == 0 else fake_sn(i)

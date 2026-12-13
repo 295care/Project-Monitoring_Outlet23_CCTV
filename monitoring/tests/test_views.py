@@ -82,7 +82,7 @@ class ViewTests(TestCase):
     def test_admin_creates_site(self):
         self.client.force_login(self.admin)
         r = self.client.post(reverse("site_create"), {
-            "name": "Uji Baru", "router_number": 160, "nvr_host": "17.16.5.100", "nvr_port": 80,
+            "name": "Uji Baru", "router_number": 160, "nvr_host": "172.16.5.100", "nvr_port": 80,
             "nvr_sn": "uji 160", "camera_count": 3, "channel_capacity": 4, "is_active": "on",
         })
         site = Site.objects.get(router_number=160)

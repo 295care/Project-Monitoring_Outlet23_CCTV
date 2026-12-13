@@ -20,12 +20,12 @@ def default_probe_host():
 
 
 def auto_address(router, probe_host):
-    """Pola alamat outlet: web NVR 192.168.(30+N).100:80 (router 156 ke atas: 17.16.(N-155).100),
+    """Pola alamat outlet: web NVR 192.168.(30+N).100:80 (router 156 ke atas: 172.16.(N-155).100),
     probe <IP publik>:(3880+N)."""
     if router < 156:
         host = f"192.168.{30 + router}.100"
     else:
-        host = f"17.16.{router - 155}.100" if router - 155 <= 255 else ""
+        host = f"172.16.{router - 155}.100" if router - 155 <= 255 else ""
     return {
         "nvr_host": host,
         "nvr_port": 80,
@@ -66,7 +66,7 @@ class SiteForm(forms.ModelForm):
             self.fields["nvr_host"].required = False
             self.fields["nvr_port"].required = False
             self.fields["nvr_host"].help_text = ("Kosongkan untuk otomatis: 192.168.(30 + nomor router).100, "
-                                                 "router 156 ke atas 17.16.(nomor router − 155).100")
+                                                 "router 156 ke atas 172.16.(nomor router − 155).100")
             host = default_probe_host()
             self.fields["probe_target"].help_text = (
                 f"Kosongkan untuk otomatis: {host}:(3880 + nomor router)" if host

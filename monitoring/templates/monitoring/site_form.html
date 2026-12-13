@@ -81,7 +81,7 @@
     if (!(n > 0)) { out.hidden = true; return; }
     var parts = [];
     var h = document.querySelector('[name="nvr_host"]'), p = document.querySelector('[name="probe_target"]');
-    if (!h.value) parts.push(n < 156 ? "web NVR 192.168." + (30 + n) + ".100:80" : (n - 155 <= 255 ? "web NVR 17.16." + (n - 155) + ".100:80" : "web NVR harus diisi manual"));
+    if (!h.value) parts.push(n < 156 ? "web NVR 192.168." + (30 + n) + ".100:80" : (n - 155 <= 255 ? "web NVR 172.16." + (n - 155) + ".100:80" : "web NVR harus diisi manual"));
     if (!p.value && host) parts.push("alamat publik " + host + ":" + (3880 + n));
     out.textContent = parts.length ? "Otomatis: " + parts.join(" · ") : "";
     out.hidden = !parts.length;

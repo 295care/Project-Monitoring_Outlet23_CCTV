@@ -155,9 +155,16 @@
     ];
     if (url) {
       kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat foto kamera"]));
-      return el("td", null, [el("a", { cls: "chan-link", href: url + "#kamera", title: "Buka foto dan status kamera " + name }, kids)]);
+      return el("td", null, [el("a", { cls: "chan-link", href: url, title: "Buka foto dan status kamera " + name }, kids)]);
     }
     return el("td", null, kids);
+  }
+
+  // Foto kamera: Operator/Admin ke detail site, Viewer ke halaman kamera hanya-lihat.
+  function camUrl(s) {
+    var u = siteUrl(s);
+    if (u) return u + "#kamera";
+    return window.CAM_URL ? window.CAM_URL.replace("/0/", "/" + s.pk + "/") : null;
   }
 
   function siteUrl(s) {
@@ -179,7 +186,7 @@
   }
 
   function camCell(s) {
-    if (s.chan) return chanCell(s.chan, siteUrl(s), s.name);
+    if (s.chan) return chanCell(s.chan, camUrl(s), s.name);
     if (s.cams === null) return el("td", null, [el("span", { cls: "m faint", text: "—" }), el("div", { cls: "tiny muted", text: "belum diisi" })]);
     var txt = s.cap ? s.cams + "/" + s.cap : String(s.cams);
     return el("td", null, [

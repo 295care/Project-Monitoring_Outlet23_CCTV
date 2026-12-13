@@ -16,6 +16,7 @@ urlpatterns = [
     path("sites/<int:pk>/maintenance/", views.site_maintenance, name="site_maintenance"),
     path("sites/<int:pk>/nama-kanal/", views.site_channel_names, name="site_channel_names"),
     path("sites/<int:pk>/kanal/<int:ch>/foto.jpg", views.site_channel_snapshot, name="site_channel_snapshot"),
+    path("kamera/<int:pk>/", views.site_cameras, name="site_cameras"),
     path("history/", views.history, name="history"),
     path("history/<int:pk>/", views.history_site, name="history_site"),
     path("sites/<int:pk>/tutup/", views.site_close, name="site_close"),

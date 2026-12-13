@@ -207,7 +207,16 @@ def _channel_ctx(site):
     }
 
 
-@operator_required
+@viewer_required
+def site_cameras(request, pk):
+    """Halaman kamera hanya-lihat (semua peran, termasuk Viewer): foto per kanal, tanpa tombol ubah apa pun."""
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    ctx = {"site": site, "nav": "dashboard"}
+    ctx.update(_channel_ctx(site))
+    return render(request, "monitoring/site_cameras.html", ctx)
+
+
+@viewer_required
 @never_cache
 def site_channel_snapshot(request, pk, ch):
     """Foto cuplikan satu kanal, diambil server dari NVR (akun monitor) dan diteruskan ke browser."""

@@ -307,14 +307,42 @@ class SnapshotTests(TestCase):
         with mock.patch.dict("os.environ", {"NVR_MONITOR_PASSWORD": ""}):
             self.assertEqual(self.client.get(self.url).status_code, 503)
 
-    def test_viewer_and_anonymous_blocked(self):
+    def test_anonymous_blocked_viewer_can_see_photo(self):
         from monitoring.roles import VIEWER
         r = self.client.get(self.url)
         self.assertEqual(r.status_code, 302)
         v = User.objects.create_user("vw3", password="x-pass-12345")
         v.groups.add(Group.objects.get(name=VIEWER))
         self.client.force_login(v)
-        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_viewer_camera_page_is_read_only(self):
+        from monitoring.roles import VIEWER
+        channels.save_result(self.site, channels.PollResult(ok=True, channels=[channels.Channel(1, True, "connect")]))
+        v = User.objects.create_user("vw4", password="x-pass-12345")
+        v.groups.add(Group.objects.get(name=VIEWER))
+        self.client.force_login(v)
+        page = self.client.get(reverse("site_cameras", args=[self.site.pk]))
+        self.assertEqual(page.status_code, 200)
+        html = page.content.decode()
+        self.assertIn(self.url, html)
+        self.assertNotIn("Ubah nama kanal", html)
+        self.assertNotIn("nama-kanal", html)
+        self.assertNotIn(reverse("site_detail", args=[self.site.pk]) + '"', html)
+        # Semua halaman/aksi ubah tetap tertutup untuk Viewer (dicek di server).
+        pk = self.site.pk
+        for url in [reverse("site_list"), reverse("site_detail", args=[pk]), reverse("site_edit", args=[pk])]:
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        for url in [reverse("site_channel_names", args=[pk]), reverse("site_swap_nvr", args=[pk]),
+                    reverse("site_maintenance", args=[pk]), reverse("site_close", args=[pk])]:
+            self.assertEqual(self.client.post(url, {"ch1": "x"}).status_code, 403, url)
+
+    def test_camera_page_only_for_pilot_sites(self):
+        self.client.force_login(self.op)
+        self.assertEqual(self.client.get(reverse("site_cameras", args=[self.site.pk])).status_code, 200)
+        self.site.channel_check = False
+        self.site.save()
+        self.assertEqual(self.client.get(reverse("site_cameras", args=[self.site.pk])).status_code, 404)
 
     def test_only_pilot_sites(self):
         self.site.channel_check = False

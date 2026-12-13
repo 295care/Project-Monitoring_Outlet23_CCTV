@@ -389,16 +389,18 @@ class SnapshotError(Exception):
         self.status = status
 
 
-def _snap_paths(channel):
+def _snap_paths(channel, hd=False):
     # Sub-stream (x02) lebih kecil dan ringan untuk internet outlet; main stream (x01) sebagai cadangan.
-    return [f"/ISAPI/Streaming/channels/{channel}02/picture", f"/ISAPI/Streaming/channels/{channel}01/picture"]
+    # hd=True (foto diperbesar): main stream dulu supaya gambarnya tajam.
+    sub, main = f"/ISAPI/Streaming/channels/{channel}02/picture", f"/ISAPI/Streaming/channels/{channel}01/picture"
+    return [main, sub] if hd else [sub, main]
 
 
-def fetch_snapshot(address, channel, creds):
+def fetch_snapshot(address, channel, creds, hd=False):
     base = f"http://{address}"
     opener = _opener(base, creds)
     last = None
-    for path in _snap_paths(channel):
+    for path in _snap_paths(channel, hd):
         try:
             with opener.open(base + path, timeout=TIMEOUT) as r:
                 data = r.read(SNAP_MAX + 1)
@@ -420,7 +422,7 @@ def fetch_snapshot(address, channel, creds):
     raise last or SnapshotError("Foto tidak tersedia")
 
 
-def snapshot(site, channel, creds, fetch=fetch_snapshot):
+def snapshot(site, channel, creds, fetch=fetch_snapshot, hd=False):
     """Foto JPEG satu kanal, dengan cache singkat dan jeda setelah login ditolak.
 
     Jeda login memakai ChannelPoll.retry_after yang sama dengan cek_kanal, jadi
@@ -432,12 +434,12 @@ def snapshot(site, channel, creds, fetch=fetch_snapshot):
     poll = ChannelPoll.objects.filter(site=site).first()
     if poll and poll.retry_after and poll.retry_after > now:
         raise SnapshotError("Login akun monitor ditolak NVR, dicoba lagi nanti", 401)
-    key = f"snap:{site.pk}:{channel}"
+    key = f"snap:{site.pk}:{channel}{':hd' if hd else ''}"
     data = cache.get(key)
     if data is not None:
         return data
     try:
-        data = fetch(site.probe_target, channel, creds)
+        data = fetch(site.probe_target, channel, creds, hd=hd) if hd else fetch(site.probe_target, channel, creds)
     except SnapshotError as e:
         if e.status == 401:
             if poll:

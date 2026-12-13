@@ -106,6 +106,116 @@
     if (left <= 0) loadAll(); else paint();
   }, 1000);
 
+  // --- Foto diperbesar (lightbox): klik foto, panah kiri/kanan pindah kanal, Esc tutup ---
+  var box = null, cur = -1, hdUrl = null;
+
+  function camLabel(img) {
+    var cam = img.closest(".cam"), t = cam && cam.querySelector(".t");
+    if (!t) return img.alt;
+    var ch = t.querySelector("b"), nm = t.querySelector("span");
+    return (ch ? ch.textContent.trim() : "") + (nm && nm.textContent.trim() !== "—" ? " · " + nm.textContent.trim() : "");
+  }
+
+  function buildBox() {
+    box = document.createElement("dialog");
+    box.className = "lightbox";
+    box.setAttribute("aria-label", "Foto kamera diperbesar");
+    box.innerHTML =
+      '<div class="lb-top"><b class="lb-title m"></b><span class="lb-state tiny muted"></span>' +
+      '<span class="lb-tools"><button type="button" class="btn small lb-refresh">⟳ Perbarui</button>' +
+      '<button type="button" class="btn small lb-close" aria-label="Tutup">✕</button></span></div>' +
+      '<div class="lb-stage"><button type="button" class="lb-nav prev" aria-label="Kanal sebelumnya">‹</button>' +
+      '<img alt=""><button type="button" class="lb-nav next" aria-label="Kanal berikutnya">›</button></div>' +
+      '<div class="lb-hint tiny muted">← → pindah kanal · Esc tutup</div>';
+    document.body.appendChild(box);
+    box.querySelector(".lb-close").addEventListener("click", closeBox);
+    box.addEventListener("cancel", function (e) { e.preventDefault(); closeBox(); });  // Esc
+    box.querySelector(".lb-refresh").addEventListener("click", function () { loadHd(true); });
+    box.querySelector(".prev").addEventListener("click", function () { step(-1); });
+    box.querySelector(".next").addEventListener("click", function () { step(1); });
+    box.addEventListener("click", function (e) { if (e.target === box || e.target.classList.contains("lb-stage")) closeBox(); });
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+    });
+    var x0 = null;
+    box.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+    box.addEventListener("touchend", function (e) {
+      if (x0 === null) return;
+      var dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+    });
+    box.addEventListener("close", function () {
+      if (hdUrl) { URL.revokeObjectURL(hdUrl); hdUrl = null; }
+      box.querySelector("img").removeAttribute("src");
+    });
+  }
+
+  // Tutup dengan animasi singkat (memudar + mengecil), lalu benar-benar ditutup.
+  function closeBox() {
+    if (!box.open || box.classList.contains("closing")) return;
+    box.classList.add("closing");
+    var done = function () { box.classList.remove("closing"); if (box.open) box.close(); };
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return done();
+    setTimeout(done, 170);
+  }
+
+  function slide(el, cls) {
+    el.classList.remove("in-left", "in-right", "in-zoom"); void el.offsetWidth; el.classList.add(cls);
+  }
+
+  function available() { return imgs.filter(function (im) { return im.parentNode.classList.contains("has"); }); }
+
+  function step(d) {
+    var list = available();
+    if (list.length < 2) return;
+    var i = list.indexOf(imgs[cur]);
+    show(imgs.indexOf(list[(i + d + list.length) % list.length]), d > 0 ? "in-right" : "in-left");
+  }
+
+  function loadHd(force) {
+    var img = imgs[cur], state = box.querySelector(".lb-state"), want = cur;
+    state.textContent = "Memuat foto resolusi penuh…";
+    fetch(img.getAttribute("data-snap") + "?hd=1&t=" + Date.now(), { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.blob(); })
+      .then(function (b) {
+        if (want !== cur || !box.open) return;
+        if (hdUrl) URL.revokeObjectURL(hdUrl);
+        hdUrl = URL.createObjectURL(b);
+        var big = box.querySelector("img");
+        big.classList.add("sharpen");
+        big.src = hdUrl;
+        setTimeout(function () { big.classList.remove("sharpen"); }, 300);
+        state.textContent = "Resolusi penuh · " + hhmmss(new Date());
+      })
+      .catch(function () { if (want === cur) state.textContent = force ? "Gagal memuat, coba lagi" : "Menampilkan foto kecil (resolusi penuh tidak tersedia)"; });
+  }
+
+  function show(i, anim) {
+    if (!box) buildBox();
+    cur = i;
+    var img = imgs[i];
+    box.querySelector(".lb-title").textContent = camLabel(img);
+    var big = box.querySelector("img");
+    big.src = img.src;  // tampilkan foto kecil dulu, lalu ganti resolusi penuh
+    big.alt = img.alt;
+    slide(big, anim || "in-zoom");
+    var many = available().length > 1;
+    box.querySelectorAll(".lb-nav").forEach(function (b) { b.hidden = !many; });
+    if (!box.open) box.showModal();
+    loadHd(false);
+  }
+
+  imgs.forEach(function (img, i) {
+    var wrap = img.parentNode;
+    wrap.setAttribute("tabindex", "0");
+    wrap.setAttribute("role", "button");
+    wrap.setAttribute("aria-label", "Perbesar " + img.alt);
+    function open() { if (wrap.classList.contains("has")) show(i); }
+    wrap.addEventListener("click", open);
+    wrap.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
+
   if (sw) {
     sw.addEventListener("click", function () { setOn(!on, true); });
     try { on = window.localStorage.getItem(KEY) === "1"; } catch (e) { on = false; }

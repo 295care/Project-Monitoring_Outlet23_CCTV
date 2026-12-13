@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Uji coba live view: pasang relay video (go2rtc) di server dan atur outlet uji coba.
+#
+#   sudo outlet23-live 61:5601 102:5642 149:5689   # aktifkan outlet (router:port video publik)
+#   sudo outlet23-live --nonaktifkan 61             # matikan satu outlet
+#   sudo outlet23-live                              # pasang/perbarui saja, lalu tampilkan daftar
+#   sudo outlet23-live --hapus                      # matikan relay dan buang aturan nginx-nya
+#
+# Password akun monitor dibaca dari /etc/outlet23/nvr-monitor.env dan hanya ditulis ke
+# /etc/outlet23/go2rtc.yaml (hanya bisa dibaca root dan layanan outlet23).
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo outlet23-live $*"; exit 1; }
+
+APP=/srv/outlet23
+ENV=/etc/outlet23/outlet23.env
+MON=/etc/outlet23/nvr-monitor.env
+CONF=/etc/outlet23/go2rtc.yaml
+BIN=/usr/local/bin/go2rtc
+VER="${GO2RTC_VERSION:-v1.9.9}"
+SITE=/etc/nginx/sites-available/outlet23
+SNIP=/etc/nginx/snippets/outlet23-live.conf
+INC='include /etc/nginx/snippets/outlet23-live*.conf;'
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'GAGAL: %s\n' "$*"; exit 1; }
+
+manage() {
+    runuser -u outlet23 -- /bin/sh -c '
+        set -a; . /etc/outlet23/outlet23.env; [ -f /etc/outlet23/nvr-monitor.env ] && . /etc/outlet23/nvr-monitor.env; set +a
+        exec /srv/outlet23/.venv/bin/python /srv/outlet23/manage.py live_view "$@"
+    ' outlet23-live "$@"
+}
+
+if [ "${1:-}" = "--hapus" ]; then
+    systemctl disable --now outlet23-live >/dev/null 2>&1 || true
+    rm -f "$SNIP" && nginx -t && systemctl reload nginx
+    echo "Relay live view dimatikan. Tombol Live tetap muncul sampai outlet dinonaktifkan:"
+    echo "  sudo outlet23-live --nonaktifkan <router>"
+    exit 0
+fi
+
+[ -f "$MON" ] || die "Akun monitor NVR belum diatur. Jalankan dulu: sudo outlet23-nvr-monitor"
+
+# 1. Program relay (go2rtc), versi tetap.
+if [ ! -x "$BIN" ] || [ "$(cat /usr/local/lib/outlet23-go2rtc.version 2>/dev/null)" != "$VER" ]; then
+    case "$(uname -m)" in
+        x86_64) ARCH=amd64 ;; aarch64) ARCH=arm64 ;; *) die "Arsitektur $(uname -m) belum didukung" ;;
+    esac
+    say "Mengunduh go2rtc $VER dari GitHub resmi (AlexxIT/go2rtc)"
+    TMP="$(mktemp)"
+    curl -fsSL --max-time 120 -o "$TMP" "https://github.com/AlexxIT/go2rtc/releases/download/$VER/go2rtc_linux_$ARCH" \
+        || { rm -f "$TMP"; die "Unduhan gagal"; }
+    install -m 755 "$TMP" "$BIN"; rm -f "$TMP"
+    mkdir -p /usr/local/lib; echo "$VER" > /usr/local/lib/outlet23-go2rtc.version
+    echo "    sha256: $(sha256sum "$BIN" | cut -d' ' -f1)"
+fi
+
+# 2. Outlet uji coba.
+ARGS=()
+if [ "${1:-}" = "--nonaktifkan" ]; then shift; ARGS=(--nonaktifkan "$@")
+elif [ $# -gt 0 ]; then ARGS=(--aktifkan "$@"); fi
+[ ${#ARGS[@]} -gt 0 ] && manage "${ARGS[@]}"
+
+# 3. Konfigurasi relay (berisi akun monitor; izin 640 root:outlet23).
+say "Menulis konfigurasi relay"
+TMP="$(mktemp)"
+manage --config > "$TMP" || { rm -f "$TMP"; die "Gagal membuat konfigurasi"; }
+install -m 640 -o root -g outlet23 "$TMP" "$CONF"; rm -f "$TMP"
+
+# 4. Layanan relay.
+install -m 644 "$APP/deploy/outlet23-live.service" /etc/systemd/system/outlet23-live.service
+systemctl daemon-reload
+systemctl enable outlet23-live >/dev/null 2>&1
+systemctl restart outlet23-live
+
+# 5. Nginx: /live/ws hanya untuk akun yang login (dicek Django).
+PORT="$(sed -n 's/^OUTLET23_PORT=//p' "$ENV" | tail -n1)"; PORT="${PORT:-8001}"
+mkdir -p /etc/nginx/snippets
+sed "s/__PORT__/$PORT/" "$APP/deploy/nginx-outlet23-live.conf" > "$SNIP"
+if [ -f "$SITE" ] && ! grep -qF "$INC" "$SITE"; then
+    cp "$SITE" "$SITE.sebelum-live"
+    sed -i "/^[[:space:]]*server_name /a\\    $INC" "$SITE"
+fi
+if ! nginx -t 2>/dev/null; then
+    [ -f "$SITE.sebelum-live" ] && cp "$SITE.sebelum-live" "$SITE"
+    rm -f "$SNIP"; nginx -t && systemctl reload nginx
+    die "Pengaturan nginx ditolak, dikembalikan seperti semula."
+fi
+systemctl reload nginx
+
+sleep 2
+systemctl is-active --quiet outlet23-live || { journalctl -u outlet23-live -n 30 --no-pager; die "Relay tidak berjalan"; }
+say "Relay live view berjalan."
+
+# 6. Uji port video tiap outlet dari server.
+manage --daftar
+manage --daftar | sed -n 's/^R[0-9]* .*: \([0-9.]*\):\([0-9]*\) .*/\1 \2/p' | while read -r H P; do
+    if timeout 5 bash -c "</dev/tcp/$H/$P" 2>/dev/null; then echo "    $H:$P terbuka"; else echo "    $H:$P TIDAK terbuka (cek port forward di router)"; fi
+done

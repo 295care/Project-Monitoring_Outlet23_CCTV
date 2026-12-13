@@ -1,0 +1,21 @@
+# Uji coba live view: relay video go2rtc, hanya mendengar di 127.0.0.1.
+# Konfigurasi (berisi akun monitor NVR) dibuat oleh: sudo outlet23-live
+[Unit]
+Description=Dashboard CMS Outlet 23: relay live view (go2rtc)
+After=network.target
+
+[Service]
+User=outlet23
+Group=outlet23
+WorkingDirectory=/tmp
+ExecStart=/usr/local/bin/go2rtc -config /etc/outlet23/go2rtc.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

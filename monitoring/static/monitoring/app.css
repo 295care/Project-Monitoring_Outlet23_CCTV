@@ -545,7 +545,7 @@ dialog.lightbox[open] { display: flex; flex-direction: column; }
 .lb-tools { margin-left: auto; display: inline-flex; gap: 6px; }
 .lb-stage { position: relative; display: grid; place-items: center; min-height: 200px; background: #000; }
 /* Ukuran foto tetap (tidak tergantung resolusi), jadi saat foto kecil diganti resolusi penuh tidak melompat. */
-.lb-stage img { display: block; width: 100%; height: min(calc(96vh - 110px), calc((min(96vw, 1400px) - 2px) * 9 / 16)); object-fit: contain; }
+.lb-stage img, .lb-stage video { display: block; width: 100%; height: min(calc(96vh - 110px), calc((min(96vw, 1400px) - 2px) * 9 / 16)); object-fit: contain; }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 6px; background: rgba(10,16,24,.55); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; }
 .lb-nav:hover, .lb-nav:focus-visible { background: rgba(30,48,70,.85); }
 .lb-nav.prev { left: 8px; } .lb-nav.next { right: 8px; }
@@ -553,7 +553,7 @@ dialog.lightbox[open] { display: flex; flex-direction: column; }
 @media (max-width: 760px) {
   dialog.lightbox { width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; border: 0; }
   .lb-stage { flex: 1; }
-  .lb-stage img { height: calc(100vh - 120px); }
+  .lb-stage img, .lb-stage video { height: calc(100vh - 120px); }
   .lb-hint { display: none; }
 }
 /* Transisi lightbox: buka membesar, tutup memudar, geser antar kanal */
@@ -571,3 +571,4 @@ dialog.lightbox.closing::backdrop { animation: lb-fade .17s ease-in reverse forw
 @keyframes lb-from-right { from { opacity: .6; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes lb-from-left { from { opacity: .6; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { dialog.lightbox[open], dialog.lightbox.closing, .lb-stage img { animation: none !important; } }
+.lb-stage img[hidden], .lb-stage video[hidden] { display: none; }

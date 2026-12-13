@@ -140,7 +140,11 @@
     box.querySelector(".lb-close").addEventListener("click", closeBox);
     box.addEventListener("cancel", function (e) { e.preventDefault(); closeBox(); });  // Esc
     box.querySelector(".lb-refresh").addEventListener("click", function () { loadHd(true); });
-    box.querySelector(".lb-live").addEventListener("click", function () { if (live) stopLive("Live dihentikan"); else startLive(); });
+    box.querySelector(".lb-live").addEventListener("click", function () {
+      if (!live) return startLive();
+      stopLive("Live dihentikan");
+      loadHd(false);  // kembali ke foto resolusi penuh
+    });
     box.querySelector(".prev").addEventListener("click", function () { step(-1); });
     box.querySelector(".next").addEventListener("click", function () { step(1); });
     box.addEventListener("click", function (e) { if (e.target === box || e.target.classList.contains("lb-stage")) closeBox(); });
@@ -227,13 +231,17 @@
     paintLive(text);
   }
 
-  // Mode live lewat port web: foto sub-stream diambil berurutan (~2 per detik), bukan video.
+  // Mode live lewat port web: foto sub-stream (kecil) diambil terus, bukan video.
+  // Dua permintaan berjalan bergantian supaya waktu tunggu NVR tertutup: sekitar 4-5 foto per detik.
+  // Foto yang datang terlambat (lebih lama dari yang sudah tampil) dibuang.
+  var LIVE_LANES = 2, LIVE_GAP = 400;
   function webLive(img, onState) {
-    var stopped = false, fails = 0, frames = 0, t0 = Date.now(), big = box.querySelector("img"), timer = null;
-    function next() {
+    var stopped = false, fails = 0, frames = 0, t0 = Date.now(), big = box.querySelector("img"),
+        timers = [], seq = 0, shown = 0;
+    function next(lane) {
       if (stopped) return;
-      var started = Date.now();
-      fetch(img.getAttribute("data-snap") + "?live=1&t=" + started, { credentials: "same-origin", cache: "no-store" })
+      var started = Date.now(), mine = ++seq;
+      fetch(img.getAttribute("data-snap") + "?live=1&t=" + started + "-" + lane, { credentials: "same-origin", cache: "no-store" })
         .then(function (r) {
           if (r.status === 401 || r.status === 403 || r.status === 503) { var e = new Error("akun"); e.fatal = true; throw e; }
           if (!r.ok) throw new Error();
@@ -243,7 +251,8 @@
           var url = URL.createObjectURL(b), pre = new Image();
           pre.src = url;
           return (pre.decode ? pre.decode() : Promise.resolve()).catch(function () {}).then(function () {
-            if (stopped) { URL.revokeObjectURL(url); return; }
+            if (stopped || mine < shown) { URL.revokeObjectURL(url); return; }
+            shown = mine;
             var old = hdUrl; hdUrl = url; big.src = url;
             if (old) URL.revokeObjectURL(old);
             fails = 0; frames += 1;
@@ -251,18 +260,21 @@
           });
         })
         .catch(function (e) {
+          if (stopped) return;
           fails += 1;
-          if (e && e.fatal) return onState("error", "Akun monitor bermasalah");
-          if (fails >= 3) return onState("error", "Kamera tidak merespons");
+          if (e && e.fatal) { stopped = true; return onState("error", "Akun monitor bermasalah"); }
+          if (fails >= 4) { stopped = true; return onState("error", "Kamera tidak merespons"); }
         })
         .then(function () {
-          if (stopped || fails >= 3) return;
-          timer = setTimeout(next, Math.max(0, 450 - (Date.now() - started)));
+          if (stopped) return;
+          timers[lane] = setTimeout(function () { next(lane); }, Math.max(0, LIVE_GAP - (Date.now() - started)));
         });
     }
     onState("connecting");
-    next();
-    return { stop: function () { stopped = true; clearTimeout(timer); } };
+    next(0);
+    // Jalur kedua mulai setengah langkah kemudian supaya foto datang merata.
+    timers[1] = setTimeout(function () { for (var l = 1; l < LIVE_LANES; l++) next(l); }, LIVE_GAP / 2);
+    return { stop: function () { stopped = true; timers.forEach(clearTimeout); } };
   }
 
   function startLive() {

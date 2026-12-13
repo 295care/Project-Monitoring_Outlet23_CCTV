@@ -1,9 +1,12 @@
 """
 Uji coba status kamera per kanal dari NVR Hikvision (ISAPI, baca-saja).
 
-Server memanggil dua alamat di tiap NVR lewat IP publik:port (alamat probe):
+Server memanggil beberapa alamat di tiap NVR lewat IP publik:port (alamat publik):
   GET /ISAPI/ContentMgmt/InputProxy/channels/status  -> online/offline tiap kanal IP
   GET /ISAPI/ContentMgmt/InputProxy/channels         -> nama kanal
+  GET /ISAPI/System/deviceInfo                       -> SN NVR
+  GET info kamera lewat NVR (CAMERA_INFO_PATHS)      -> model, SN, firmware kamera;
+      hanya untuk kanal yang datanya belum ada atau sudah lebih dari sehari.
 
 Login memakai akun lihat-saja di NVR (NVR_MONITOR_USER / NVR_MONITOR_PASSWORD) yang
 dibaca dari /etc/outlet23/nvr-monitor.env oleh layanan outlet23-kanal saja.
@@ -28,6 +31,14 @@ from .models import ChannelAlias, ChannelEvent, ChannelPoll, ChannelStatus, Site
 STATUS_PATH = "/ISAPI/ContentMgmt/InputProxy/channels/status"
 NAMES_PATH = "/ISAPI/ContentMgmt/InputProxy/channels"
 DEVICE_PATH = "/ISAPI/System/deviceInfo"
+# Info kamera (model, SN, firmware) dibaca lewat NVR. Alamatnya berbeda antar firmware NVR,
+# jadi dicoba berurutan dan yang berhasil diingat per NVR.
+CAMERA_INFO_PATHS = (
+    "/ISAPI/ContentMgmt/InputProxy/channels/{ch}/portal/ISAPI/System/deviceInfo",
+    "/ISAPI/ContentMgmt/InputProxy/channels/{ch}/deviceInfo",
+)
+NO_INFO_PATH = "-"
+CAMERA_INFO_AGE = timedelta(hours=24)
 TIMEOUT = 10
 AUTH_PAUSE = timedelta(minutes=60)
 
@@ -56,6 +67,10 @@ class Channel:
     camera_ip: str = ""
     protocol: str = ""
     name: str = ""
+    serial: str = ""
+    model: str = ""
+    firmware: str = ""
+    info_read: bool = False   # True kalau info kamera berhasil dibaca pada pembacaan ini
 
 
 @dataclass
@@ -66,6 +81,7 @@ class PollResult:
     auth_rejected: bool = False
     serial: str = ""   # serialNumber lengkap dari NVR
     model: str = ""
+    info_path: str = None  # alamat info kamera yang dipakai (None = tidak dicoba)
 
 
 def credentials():
@@ -110,21 +126,40 @@ def parse_status(xml_text):
             detail=_text(node, "chanDetectResult"),
             camera_ip=_text(node, "ipAddress") or _text(node, "hostName"),
             protocol=_text(node, "proxyProtocol"),
+            serial=_text(node, "serialNumber")[:80],
+            model=_text(node, "model")[:60],
+            firmware=_text(node, "firmwareVersion")[:60],
         ))
     return sorted(out, key=lambda c: c.channel)
 
 
-def parse_names(xml_text):
+def parse_channels(xml_text):
+    """{kanal: {name, serial, model, firmware}} dari daftar kanal IP di NVR."""
     root = ET.fromstring(xml_text)
-    names = {}
+    out = {}
     for node in root.iter():
         if _local(node.tag) != "InputProxyChannel":
             continue
         try:
-            names[int(_text(node, "id"))] = _text(node, "name")[:80]
+            ch = int(_text(node, "id"))
         except ValueError:
             continue
-    return names
+        out[ch] = {"name": _text(node, "name")[:80], "serial": _text(node, "serialNumber")[:80],
+                   "model": _text(node, "model")[:60], "firmware": _text(node, "firmwareVersion")[:60]}
+    return out
+
+
+def parse_names(xml_text):
+    return {ch: d["name"] for ch, d in parse_channels(xml_text).items()}
+
+
+def parse_camera_info(xml_text):
+    """(serial, model, firmware) dari deviceInfo kamera, atau None kalau tidak ada SN."""
+    root = ET.fromstring(xml_text)
+    serial = _text(root, "serialNumber")[:80]
+    if not serial:
+        return None
+    return serial, _text(root, "model")[:60], _text(root, "firmwareVersion")[:60]
 
 
 class OneShotDigest(urllib.request.HTTPDigestAuthHandler):
@@ -175,6 +210,17 @@ def short_serial(serial):
     return m.group(1)
 
 
+# SN kamera Hikvision: <model><YYYYMMDD><4 huruf><SN stiker 9 karakter>[huruf penutup].
+_CAM_SN = re.compile(r"\d{8}[A-Z]{4}([A-Z]{1,2}\d{7,8})[A-Z]{0,5}$")
+
+
+def camera_short(serial):
+    """SN kamera seperti di stiker, atau serial lengkap kalau formatnya tidak dikenali."""
+    s = (serial or "").strip()
+    m = _CAM_SN.search(s.upper())
+    return m.group(1) if m and len(m.group(1)) == 9 else s
+
+
 def same_nvr(stored_sn, serial):
     """True kalau SN di CMS menunjuk NVR yang sama dengan serial dari NVR."""
     a = re.sub(r"[^A-Z0-9]", "", (stored_sn or "").upper())
@@ -194,23 +240,72 @@ def _get(opener, url):
         raise RuntimeError(f"NVR menjawab HTTP {e.code}") from e
 
 
-def poll_nvr(address, creds):
-    """Baca status kanal satu NVR. address = 'ip:port' (alamat probe)."""
+def _get_info(opener, url):
+    """GET info kamera; semua kegagalan dianggap 'tidak tersedia' (tidak memicu jeda login)."""
+    try:
+        with opener.open(url, timeout=TIMEOUT) as r:
+            return parse_camera_info(r.read(200_000).decode("utf-8", "replace"))
+    except (urllib.error.URLError, OSError, ET.ParseError, ValueError):
+        return None
+
+
+def read_camera_info(opener, base, channels, skip=(), path=""):
+    """Isi serial/model/firmware kanal online lewat NVR. Mengembalikan alamat yang dipakai.
+
+    path: alamat yang sudah diketahui berhasil untuk NVR ini, "" = coba semua,
+    NO_INFO_PATH = lewati (tidak ada alamat yang berhasil).
+    """
+    if path == NO_INFO_PATH:
+        return None
+    todo = [c for c in channels if c.online and c.channel not in skip]
+    for c in channels:
+        if c.serial:  # sudah ada di jawaban status/daftar kanal
+            c.info_read = True
+    todo = [c for c in todo if not c.info_read]
+    if not todo:
+        return None
+    paths = [path] if path else list(CAMERA_INFO_PATHS)
+    for c in todo:
+        for p in paths:
+            info = _get_info(opener, base + p.format(ch=c.channel))
+            if info:
+                c.serial, c.model, c.firmware = info
+                c.info_read = True
+                paths = [p]  # kanal berikutnya cukup memakai alamat yang berhasil
+                break
+        else:
+            if len(paths) > 1:
+                return NO_INFO_PATH  # NVR ini tidak mendukung satu pun alamat
+    return paths[0] if len(paths) == 1 else None
+
+
+def poll_nvr(address, creds, skip_info=(), info_path=""):
+    """Baca status kanal satu NVR. address = 'ip:port' (alamat publik).
+
+    skip_info: kanal yang info kameranya masih baru (tidak perlu dibaca ulang).
+    """
     base = f"http://{address}"
     opener = _opener(base, creds)
     try:
         channels = parse_status(_get(opener, base + STATUS_PATH))
         try:
-            names = parse_names(_get(opener, base + NAMES_PATH))
+            listed = parse_channels(_get(opener, base + NAMES_PATH))
         except Exception:  # nama kanal hanya pelengkap
-            names = {}
+            listed = {}
         for c in channels:
-            c.name = names.get(c.channel, "")
+            d = listed.get(c.channel, {})
+            c.name = d.get("name", "")
+            if not c.serial and d.get("serial"):
+                c.serial, c.model, c.firmware = d["serial"], d.get("model", ""), d.get("firmware", "")
         try:
             serial, model = parse_device(_get(opener, base + DEVICE_PATH))
         except Exception:  # SN hanya pelengkap; status kanal tetap disimpan
             serial, model = "", ""
-        return PollResult(ok=True, channels=channels, serial=serial, model=model)
+        try:
+            used = read_camera_info(opener, base, channels, skip_info, info_path)
+        except Exception:  # info kamera hanya pelengkap
+            used = None
+        return PollResult(ok=True, channels=channels, serial=serial, model=model, info_path=used)
     except AuthRejected:
         return PollResult(ok=False, error="Login akun monitor ditolak NVR", auth_rejected=True)
     except ET.ParseError:
@@ -233,6 +328,8 @@ def save_result(site, result, now=None):
             return poll
         if result.serial:
             sync_serial(site, poll, result.serial, result.model, now)
+        if result.info_path is not None:
+            ChannelPoll.objects.filter(pk=poll.pk).update(camera_info_path=result.info_path, camera_info_at=now)
         current = {c.channel: c for c in ChannelStatus.objects.filter(site=site)}
         seen = set()
         for c in result.channels:
@@ -251,6 +348,8 @@ def save_result(site, result, now=None):
                     ChannelEvent.objects.create(site=site, channel=c.channel, name=c.name, detail=detail, started_at=now)
             row.name, row.camera_ip, row.protocol = c.name, c.camera_ip[:60], c.protocol[:20]
             row.online, row.detail, row.checked_at = c.online, detail[:40], now
+            if c.serial and c.info_read:
+                sync_camera(site, row, c, now)
             row.save()
         # Kanal yang dihapus dari NVR: buang dan tutup riwayatnya.
         gone = [ch for ch in current if ch not in seen]
@@ -294,6 +393,52 @@ def sync_serial(site, poll, serial, model, now):
     poll.save(update_fields=["nvr_serial", "nvr_model", "serial_at", "pending_serial"])
 
 
+def sync_camera(site, row, c, now):
+    """Simpan identitas kamera di satu kanal; catat Ganti kamera kalau SN berubah.
+
+    SN baru baru dianggap pergantian setelah terbaca dua kali berturut-turut.
+    Dipanggil sebelum row.save().
+    """
+    from .models import CameraRecord
+    from .services import record_audit
+
+    row.camera_info_at = now
+    if not row.camera_serial or row.camera_serial == c.serial:
+        first = not row.camera_serial
+        row.camera_serial, row.camera_model, row.camera_firmware = c.serial, c.model, c.firmware
+        row.pending_serial = ""
+        if first and not CameraRecord.objects.filter(site=site, channel=c.channel, removed_at__isnull=True).exists():
+            CameraRecord.objects.create(site=site, channel=c.channel, serial=c.serial, model=c.model, installed_at=now)
+        return
+    if row.pending_serial != c.serial:
+        row.pending_serial = c.serial  # tunggu satu kali baca lagi
+        return
+    old = row.camera_serial
+    CameraRecord.objects.filter(site=site, channel=c.channel, removed_at__isnull=True).update(removed_at=now)
+    CameraRecord.objects.create(site=site, channel=c.channel, serial=c.serial, model=c.model,
+                                previous_serial=old, installed_at=now, is_swap=True)
+    row.camera_serial, row.camera_model, row.camera_firmware = c.serial, c.model, c.firmware
+    row.pending_serial = ""
+    record_audit(None, "camera_swap", site,
+                 f"Ganti kamera {site} CH{c.channel}: {camera_short(old)} → {camera_short(c.serial)}"
+                 f"{' (' + c.model + ')' if c.model else ''} · terdeteksi otomatis",
+                 {"channel": c.channel, "before": old, "after": c.serial, "model": c.model})
+
+
+def info_plan(site, now):
+    """(kanal yang tidak perlu dibaca info kameranya, alamat info yang diingat) untuk satu site."""
+    skip = set()
+    for r in ChannelStatus.objects.filter(site=site):
+        fresh = r.camera_info_at and now - r.camera_info_at < CAMERA_INFO_AGE
+        if r.online and r.camera_serial and fresh and not r.pending_serial:
+            skip.add(r.channel)
+    p = getattr(site, "channel_poll", None)
+    path = p.camera_info_path if p else ""
+    if path == NO_INFO_PATH and (not p.camera_info_at or now - p.camera_info_at >= CAMERA_INFO_AGE):
+        path = ""  # coba lagi sekali sehari, mungkin firmware NVR sudah diperbarui
+    return skip, path
+
+
 def pilot_sites():
     return Site.objects.filter(channel_check=True, is_active=True, closed_on__isnull=True).exclude(probe_target="")
 
@@ -307,7 +452,9 @@ def check_all(creds, poll=poll_nvr, workers=8):
             continue
         sites.append(site)
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(sites) or 1))) as ex:
-        results = list(ex.map(lambda s: poll(s.probe_target, creds), sites))
+        plans = {s.pk: info_plan(s, now) for s in sites}
+        results = list(ex.map(
+            lambda s: poll(s.probe_target, creds, skip_info=plans[s.pk][0], info_path=plans[s.pk][1]), sites))
     summary = []
     for site, res in zip(sites, results):
         save_result(site, res)

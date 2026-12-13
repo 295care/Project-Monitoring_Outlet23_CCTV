@@ -189,6 +189,7 @@ def _channel_ctx(site):
     for r in rows:
         r.label = alias.get(r.channel) or r.name
         r.alias = alias.get(r.channel, "")
+        r.sn_label = channels.camera_short(r.camera_serial)
     used = {r.channel for r in rows}
     empty = [n for n in range(1, (site.channel_capacity or 0) + 1) if n not in used]
     poll = ChannelPoll.objects.filter(site=site).first()
@@ -200,6 +201,7 @@ def _channel_ctx(site):
         "chan_up": sum(1 for r in rows if r.online),
         "chan_empty": empty,
         "chan_events": [_label_event(e, alias) for e in site.channel_events.all()[:15]],
+        "cam_swaps": [_label_swap(x, alias) for x in site.camera_records.filter(is_swap=True)[:10]],
         "chan_names": [
             {"ch": n, "alias": alias.get(n, ""), "nvr": next((r.name for r in rows if r.channel == n), "")}
             for n in channels.channel_numbers(site)
@@ -235,6 +237,13 @@ def site_channel_snapshot(request, pk, ch):
     resp["Cache-Control"] = "private, no-store"
     resp["X-Content-Type-Options"] = "nosniff"
     return resp
+
+
+def _label_swap(x, alias):
+    x.label = alias.get(x.channel, "")
+    x.old_label = channels.camera_short(x.previous_serial)
+    x.new_label = channels.camera_short(x.serial)
+    return x
 
 
 def _label_event(e, alias):

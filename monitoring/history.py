@@ -19,7 +19,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import status as st
-from .models import Maintenance, NvrRecord, OfflineEvent, RecorderRun, Site
+from .models import CameraRecord, Maintenance, NvrRecord, OfflineEvent, RecorderRun, Site
 
 MIN_SAMPLES = 2  # kedipan satu sampel tidak dihitung, sama dengan panel Baru Pulih
 OVERLAP = timedelta(hours=1)
@@ -270,17 +270,23 @@ class MaintItem:
 
 
 def maintenance_in(lo, hi, sites=None):
-    """Catatan maintenance ditambah Ganti NVR (riwayat NVR selain data awal)."""
+    """Catatan maintenance ditambah Ganti NVR (selain data awal) dan Ganti kamera."""
+    from .channels import camera_short
+
     m = Maintenance.objects.filter(done_at__gte=lo, done_at__lt=hi).select_related("site", "recorded_by")
     n = (NvrRecord.objects.filter(installed_at__gte=lo, installed_at__lt=hi).exclude(reason="awal")
          .select_related("site", "recorded_by"))
+    c = CameraRecord.objects.filter(installed_at__gte=lo, installed_at__lt=hi, is_swap=True).select_related("site")
     if sites is not None:
-        m, n = m.filter(site__in=sites), n.filter(site__in=sites)
+        m, n, c = m.filter(site__in=sites), n.filter(site__in=sites), c.filter(site__in=sites)
     items = [MaintItem(x.site, x.done_at, x.kind, x.get_kind_display(), x.note,
                        x.recorded_by.get_username() if x.recorded_by else "—", x.technician, x) for x in m]
     items += [MaintItem(x.site, x.installed_at, "nvr", "Ganti NVR",
                         f"{x.get_reason_display()} · SN {x.sn or '—'}" + (f" · {x.note}" if x.note else ""),
                         x.recorded_by.get_username() if x.recorded_by else "—", "", x) for x in n]
+    items += [MaintItem(x.site, x.installed_at, "camera", "Ganti kamera",
+                        f"CH{x.channel} · SN {camera_short(x.previous_serial) or '—'} → {camera_short(x.serial)}"
+                        + (f" ({x.model})" if x.model else "") + " · terdeteksi otomatis", "sistem", "", x) for x in c]
     items.sort(key=lambda i: i.at, reverse=True)
     return items
 

@@ -8,6 +8,7 @@ dipasang di /opt/hcnetsdk/lib dengan: sudo outlet23-live --pasang-sdk "<link und
 
   hik_bridge.py --host 157.15.139.5 --port 8061 --channel 1 --output rtsp://127.0.0.1:8554/...
   hik_bridge.py --host 157.15.139.5 --port 8061 --check      # uji login saja, lalu keluar
+  hik_bridge.py --host 157.15.139.5 --port 8061 --channel 1 --output /tmp/uji.ts --seconds 8   # uji video ke file
 
 Login memakai akun lihat-saja (NVR_MONITOR_USER / NVR_MONITOR_PASSWORD dari
 /etc/outlet23/nvr-monitor.env), satu kali per pemutaran; login gagal = langsung berhenti,
@@ -110,6 +111,7 @@ def main():
     ap.add_argument("--channel", type=int, default=1)
     ap.add_argument("--output")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--seconds", type=int, default=0, help="berhenti setelah N detik (untuk uji)")
     a = ap.parse_args()
 
     sdk = load_sdk()
@@ -122,10 +124,15 @@ def main():
     if not a.output:
         die("--output wajib diisi")
 
+    if a.output.startswith("rtsp://"):
+        out_args = ["-rtsp_transport", "tcp", "-f", "rtsp", a.output]
+    else:  # uji: simpan ke file
+        out_args = ["-y", "-f", "mpegts", a.output]
     ff = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
                            "-probesize", "1000000", "-analyzeduration", "1000000", "-f", "mpeg", "-i", "pipe:0",
-                           "-map", "0:v:0", "-c", "copy", "-rtsp_transport", "tcp", "-f", "rtsp", a.output],
-                          stdin=subprocess.PIPE)
+                           "-map", "0:v:0", "-c", "copy"] + out_args, stdin=subprocess.PIPE)
+    print(f"hik_bridge: kanal {a.channel} (SDK {start_d + a.channel - 1}) dibuka", file=sys.stderr, flush=True)
+    t_start = time.monotonic()
     state = {"last": time.monotonic(), "broken": False}
     lock = threading.Lock()
 
@@ -160,12 +167,17 @@ def main():
         code = 1
     else:
         while not stop["now"] and not state["broken"] and ff.poll() is None:
+            if a.seconds and time.monotonic() - t_start > a.seconds:
+                break
             if time.monotonic() - state["last"] > IDLE_LIMIT:
                 print("hik_bridge: tidak ada data video, berhenti", file=sys.stderr)
                 code = 1
                 break
             time.sleep(0.5)
         sdk.NET_DVR_StopRealPlay(handle)
+        if state["broken"] or ff.poll() not in (None, 0):
+            print("hik_bridge: ffmpeg berhenti (lihat pesan ffmpeg di atas)", file=sys.stderr)
+            code = 1
     sdk.NET_DVR_Logout(uid)
     sdk.NET_DVR_Cleanup()
     try:

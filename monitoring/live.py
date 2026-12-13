@@ -97,6 +97,7 @@ def build_config(creds):
         "  listen: \"\"",
         "log:",
         "  level: warn",
+        "  exec: debug",  # pesan penghubung SDK masuk ke journalctl -u outlet23-live
         "streams:",
     ]
     count = 0

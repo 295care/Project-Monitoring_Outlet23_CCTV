@@ -543,7 +543,8 @@ dialog.lightbox[open] { display: flex; flex-direction: column; }
 .lb-top { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line-2); }
 .lb-tools { margin-left: auto; display: inline-flex; gap: 6px; }
 .lb-stage { position: relative; display: grid; place-items: center; min-height: 200px; background: #000; }
-.lb-stage img { display: block; max-width: 100%; max-height: calc(96vh - 110px); object-fit: contain; }
+/* Ukuran foto tetap (tidak tergantung resolusi), jadi saat foto kecil diganti resolusi penuh tidak melompat. */
+.lb-stage img { display: block; width: 100%; height: min(calc(96vh - 110px), calc((min(96vw, 1400px) - 2px) * 9 / 16)); object-fit: contain; }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 6px; background: rgba(10,16,24,.55); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; }
 .lb-nav:hover, .lb-nav:focus-visible { background: rgba(30,48,70,.85); }
 .lb-nav.prev { left: 8px; } .lb-nav.next { right: 8px; }
@@ -551,24 +552,21 @@ dialog.lightbox[open] { display: flex; flex-direction: column; }
 @media (max-width: 760px) {
   dialog.lightbox { width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; border: 0; }
   .lb-stage { flex: 1; }
-  .lb-stage img { max-height: calc(100vh - 120px); }
+  .lb-stage img { height: calc(100vh - 120px); }
   .lb-hint { display: none; }
 }
 /* Transisi lightbox: buka membesar, tutup memudar, geser antar kanal */
-dialog.lightbox[open] { animation: lb-in .22s cubic-bezier(.2,.8,.2,1); }
+dialog.lightbox[open] { animation: lb-in .18s ease-out; }
 dialog.lightbox[open]::backdrop { animation: lb-fade .22s ease-out; }
 dialog.lightbox.closing { animation: lb-out .17s ease-in forwards; }
 dialog.lightbox.closing::backdrop { animation: lb-fade .17s ease-in reverse forwards; }
-.lb-stage img.in-zoom { animation: lb-zoom .28s cubic-bezier(.2,.8,.2,1); }
-.lb-stage img.in-right { animation: lb-from-right .24s cubic-bezier(.2,.8,.2,1); }
-.lb-stage img.in-left { animation: lb-from-left .24s cubic-bezier(.2,.8,.2,1); }
-.lb-stage img.sharpen { animation: lb-sharpen .3s ease-out; }
+.lb-stage img.in-right { animation: lb-from-right .2s ease-out; }
+.lb-stage img.in-left { animation: lb-from-left .2s ease-out; }
 .snap img { transition: opacity .25s ease, transform .2s ease, filter .2s ease; }
-.snap.has:hover img { transform: scale(1.03); }
-@keyframes lb-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
-@keyframes lb-out { to { opacity: 0; transform: scale(.96); } }
+.snap.has:hover img { transform: scale(1.02); }
+@keyframes lb-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lb-out { to { opacity: 0; } }
 @keyframes lb-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes lb-zoom { from { opacity: .4; transform: scale(.9); } to { opacity: 1; transform: none; } }
-@keyframes lb-from-right { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
-@keyframes lb-from-left { from { opacity: 0; transform: translateX(-48px); } to { opacity: 1; transform: none; } }
-@keyframes lb-sharpen { from { filter: blur(3px); } to { filter: none; } }
+@keyframes lb-from-right { from { opacity: .6; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes lb-from-left { from { opacity: .6; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { dialog.lightbox[open], dialog.lightbox.closing, .lb-stage img { animation: none !important; } }

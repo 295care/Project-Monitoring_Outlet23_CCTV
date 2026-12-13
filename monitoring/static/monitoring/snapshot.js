@@ -54,12 +54,18 @@
       credentials: "same-origin", cache: "no-store"
     }).then(function (r) {
       if (r.ok) return r.blob().then(function (b) {
-        var old = img.src;
-        img.src = URL.createObjectURL(b);
-        img.parentNode.classList.add("has");
-        if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
-        msg(img, "");
-        return r.status;
+        var url = URL.createObjectURL(b), pre = new Image();
+        pre.src = url;
+        var ready = pre.decode ? pre.decode() : new Promise(function (ok) { pre.onload = ok; });
+        // Tukar setelah foto siap supaya tidak ada kedip saat diperbarui.
+        return ready.catch(function () {}).then(function () {
+          var old = img.src;
+          img.src = url;
+          img.parentNode.classList.add("has");
+          if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
+          msg(img, "");
+          return r.status;
+        });
       });
       return r.text().then(function (t) {
         if (!img.parentNode.classList.contains("has")) msg(img, (t || "Foto tidak tersedia").slice(0, 80));
@@ -161,7 +167,7 @@
   }
 
   function slide(el, cls) {
-    el.classList.remove("in-left", "in-right", "in-zoom"); void el.offsetWidth; el.classList.add(cls);
+    el.classList.remove("in-left", "in-right"); void el.offsetWidth; el.classList.add(cls);
   }
 
   function available() { return imgs.filter(function (im) { return im.parentNode.classList.contains("has"); }); }
@@ -180,13 +186,19 @@
       .then(function (r) { if (!r.ok) throw new Error(); return r.blob(); })
       .then(function (b) {
         if (want !== cur || !box.open) return;
-        if (hdUrl) URL.revokeObjectURL(hdUrl);
-        hdUrl = URL.createObjectURL(b);
-        var big = box.querySelector("img");
-        big.classList.add("sharpen");
-        big.src = hdUrl;
-        setTimeout(function () { big.classList.remove("sharpen"); }, 300);
-        state.textContent = "Resolusi penuh · " + hhmmss(new Date());
+        var url = URL.createObjectURL(b);
+        // Siapkan (decode) foto baru di belakang layar dulu, baru ditukar: tidak ada frame kosong/kedip.
+        var pre = new Image();
+        pre.src = url;
+        var ready = pre.decode ? pre.decode() : new Promise(function (ok) { pre.onload = ok; });
+        return ready.catch(function () {}).then(function () {
+          if (want !== cur || !box.open) { URL.revokeObjectURL(url); return; }
+          var old = hdUrl;
+          hdUrl = url;
+          box.querySelector("img").src = url;
+          if (old) URL.revokeObjectURL(old);
+          state.textContent = "Resolusi penuh · " + hhmmss(new Date());
+        });
       })
       .catch(function () { if (want === cur) state.textContent = force ? "Gagal memuat, coba lagi" : "Menampilkan foto kecil (resolusi penuh tidak tersedia)"; });
   }
@@ -199,7 +211,7 @@
     var big = box.querySelector("img");
     big.src = img.src;  // tampilkan foto kecil dulu, lalu ganti resolusi penuh
     big.alt = img.alt;
-    slide(big, anim || "in-zoom");
+    if (anim) slide(big, anim);
     var many = available().length > 1;
     box.querySelectorAll(".lb-nav").forEach(function (b) { b.hidden = !many; });
     if (!box.open) box.showModal();

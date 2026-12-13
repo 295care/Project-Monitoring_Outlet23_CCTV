@@ -118,3 +118,25 @@ class CameraSwapTests(TestCase):
         self.assertIn("DS-2CD1123G0E-I", html)
         html = self.client.get(reverse("site_cameras", args=[self.site.pk])).content.decode()
         self.assertIn("SN F12345678", html)
+
+
+class StableCommandTests(TestCase):
+    def test_ranks_by_offline_duration(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from monitoring.models import OfflineEvent
+
+        now = timezone.now()
+        a = Site.objects.create(site_id="S23-001", name="Goyah", router_number=1, nvr_host="192.168.31.100",
+                                probe_target="203.0.113.10:3881")
+        Site.objects.create(site_id="S23-002", name="Stabil", router_number=2, nvr_host="192.168.32.100",
+                            probe_target="203.0.113.10:3882")
+        OfflineEvent.objects.create(site=a, started_at=now - timedelta(hours=5), ended_at=now - timedelta(hours=2))
+        out = StringIO()
+        call_command("outlet_stabil", stdout=out)
+        lines = out.getvalue().splitlines()
+        self.assertIn("Stabil", lines[1])
+        self.assertIn("Goyah", lines[2])
+        self.assertIn("1 kali", lines[2])

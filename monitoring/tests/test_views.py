@@ -231,9 +231,10 @@ class PrometheusViewTests(TestCase):
     def test_site_list_shows_target_findings(self):
         self.client.force_login(self.admin)
         html = self.client.get(reverse("site_list")).content.decode()
-        self.assertIn("Prometheus memiliki 2 target web NVR (1 alert, 1 observe)", html)
+        self.assertIn("2 alamat web NVR dipantau; 1 cocok dengan inventaris.", html)
+        self.assertNotIn("Prometheus", html)
         self.assertIn("http://10.1.1.1", html)
-        self.assertIn("1 site aktif di inventaris tidak punya target", html)
+        self.assertIn("1 site aktif di inventaris belum terpantau", html)
 
 
 class ImportProbeTests(TestCase):

@@ -97,20 +97,20 @@ class SampleSource:
         down = settings.SAMPLE_PROMETHEUS_DOWN
         checked = now - timedelta(minutes=7) if down else now.replace(microsecond=0)
         snap = Snapshot(source=self.name, reachable=not down, checked_at=checked,
-                        error="Simulasi: Prometheus tidak bisa dihubungi." if down else "")
+                        error="Simulasi: server pemantau tidak bisa dihubungi." if down else "")
         offline_i = 0
         for site in sites:
             r = site.router_number
             if now - site.created_at < timedelta(minutes=2):
-                st = SiteStatus(UNKNOWN, "Belum ada data probe · site baru")
+                st = SiteStatus(UNKNOWN, "Belum ada data pengecekan · site baru")
             elif r % 23 == 7:
-                st = SiteStatus(UNKNOWN, "Data kedaluwarsa · scrape gagal", probed_at=checked - timedelta(minutes=6))
+                st = SiteStatus(UNKNOWN, "Data kedaluwarsa · pengecekan gagal", probed_at=checked - timedelta(minutes=6))
             elif r % 9 == 4:
                 minutes = self.OFFLINE_MINUTES[offline_i % len(self.OFFLINE_MINUTES)]
                 offline_i += 1
                 st = SiteStatus(OFFLINE, "NVR tidak merespons", since=checked - timedelta(minutes=minutes), probed_at=checked)
             else:
-                st = SiteStatus(ONLINE, "Probe OK · HTTP 200", probed_at=checked)
+                st = SiteStatus(ONLINE, "Web NVR merespons · HTTP 200", probed_at=checked)
             snap.statuses[site.pk] = st
 
         snap.targets = TargetSummary(total=len(sites), matched=len(sites))
@@ -278,12 +278,12 @@ class PrometheusClient:
                 body = json.loads(resp.read().decode())
         except urllib.error.HTTPError as exc:
             hint = " (cek PROMETHEUS_USERNAME/PASSWORD)" if exc.code in (401, 403) else ""
-            raise PrometheusError(f"Prometheus menjawab HTTP {exc.code}{hint}") from exc
+            raise PrometheusError(f"Server pemantau menjawab HTTP {exc.code}{hint}") from exc
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise PrometheusError(f"Gagal menghubungi Prometheus: {exc}") from exc
+            raise PrometheusError(f"Gagal menghubungi server pemantau: {exc}") from exc
         if not isinstance(body, dict) or body.get("status") != "success":
             err = body.get("error", "tanpa pesan") if isinstance(body, dict) else "respons bukan JSON API"
-            raise PrometheusError(f"Prometheus menolak permintaan: {err}")
+            raise PrometheusError(f"Server pemantau menolak permintaan: {err}")
         return body["data"]
 
     def query(self, promql):
@@ -364,7 +364,7 @@ class PrometheusSource:
         except PrometheusError as exc:
             log.warning("%s", exc)
             return Snapshot(source=self.name, reachable=False, checked_at=None, error=str(exc),
-                            statuses={s.pk: SiteStatus(UNKNOWN, "Prometheus tidak bisa dihubungi") for s in sites})
+                            statuses={s.pk: SiteStatus(UNKNOWN, "Server pemantau tidak bisa dihubungi") for s in sites})
 
         try:
             alert_since = self._alert_since(matcher)
@@ -391,17 +391,17 @@ class PrometheusSource:
         snap = Snapshot(source=self.name, reachable=True, checked_at=None)
         for site in sites:
             if site.pk not in success_v:
-                snap.statuses[site.pk] = SiteStatus(UNKNOWN, "Belum ada data probe")
+                snap.statuses[site.pk] = SiteStatus(UNKNOWN, "Belum ada data pengecekan")
                 continue
             probed = _ts(ts_v[site.pk][1]) if site.pk in ts_v else _ts(success_v[site.pk][0])
             newest = probed if newest is None or probed > newest else newest
             if site.pk in up_v and up_v[site.pk][1] == "0":
-                snap.statuses[site.pk] = SiteStatus(UNKNOWN, "Scrape gagal (up=0)", probed_at=probed)
+                snap.statuses[site.pk] = SiteStatus(UNKNOWN, "Pengecekan gagal", probed_at=probed)
             elif now - probed > limit:
                 age = int((now - probed).total_seconds() // 60)
                 snap.statuses[site.pk] = SiteStatus(UNKNOWN, f"Data kedaluwarsa · {age} mnt", probed_at=probed)
             elif success_v[site.pk][1] == "1":
-                snap.statuses[site.pk] = SiteStatus(ONLINE, "Probe OK", probed_at=probed)
+                snap.statuses[site.pk] = SiteStatus(ONLINE, "Web NVR merespons", probed_at=probed)
             else:
                 # Utamakan activeAt alert; jika alert belum ada, pakai awal gangguan dari riwayat hari ini.
                 since = alert_since.get(site.pk) or history.down_since.get(site.pk)

@@ -49,7 +49,7 @@
 
   N.poll(function (d, ok, err) { if (d) data = d; render(ok, err); }, function (left, last) {
     $("clock").textContent = N.wibClock(new Date(), false);
-    if (last) $("fresh-text").textContent = "Data Prometheus " + (last.checked_label || "–") + " WIB · refresh " + left + " dtk" +
+    if (last) $("fresh-text").textContent = "Data " + (last.checked_label || "–") + " WIB · refresh " + left + " dtk" +
       (last.source === "sample" ? " · DATA CONTOH" : "");
   });
 })();

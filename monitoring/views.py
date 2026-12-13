@@ -143,7 +143,7 @@ def site_create(request):
             )
             record_audit(request.user, "create", site, f"Tambah site {site} ({site.target})",
                          {k: v[1] for k, v in _diff(form).items()})
-        messages.success(request, f"Site {site} disimpan. Statusnya Belum terverifikasi sampai probe pertama menghasilkan data.")
+        messages.success(request, f"Site {site} disimpan. Statusnya Belum terverifikasi sampai pengecekan pertama selesai.")
         return redirect("site_detail", pk=site.pk)
     return render(request, "monitoring/site_form.html", _form_ctx(form, None))
 
@@ -386,7 +386,7 @@ def site_restore(request, pk):
         return redirect("site_detail", pk=site.pk)
     with transaction.atomic():
         restore_site(site, request.user)
-    messages.success(request, f"{site} dipulihkan dan kembali dipantau. Statusnya Belum terverifikasi sampai probe berikutnya.")
+    messages.success(request, f"{site} dipulihkan dan kembali dipantau. Statusnya Belum terverifikasi sampai pengecekan berikutnya.")
     return redirect("site_detail", pk=site.pk)
 
 

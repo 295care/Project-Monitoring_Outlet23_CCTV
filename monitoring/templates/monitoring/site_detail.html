@@ -27,7 +27,7 @@
         {% if chan_poll.nvr_serial %}<dt>Dari NVR</dt><dd class="small">{{ chan_poll.nvr_model|default:"—" }} · <span class="muted">{{ chan_poll.nvr_serial }}</span>{% if chan_poll.pending_serial %}<div class="tiny warn">SN baru terbaca: {{ chan_poll.pending_serial }}. Dicatat sebagai ganti NVR kalau terbaca sama lagi di pengecekan berikutnya.</div>{% endif %}</dd>{% endif %}
         <dt>Kamera / kanal</dt><dd class="{% if site.is_near_full %}warn{% endif %}">{{ site.camera_count|default_if_none:"—" }} / {{ site.channel_capacity|default_if_none:"—" }}</dd>
         <dt>Web NVR</dt><dd>{{ site.target }}</dd>
-        <dt>Alamat probe</dt><dd>{{ site.probe_target|default:"belum diisi" }}</dd>
+        <dt>Alamat publik</dt><dd>{{ site.probe_target|default:"belum diisi" }}</dd>
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>
@@ -139,7 +139,7 @@
           <button type="button" class="mx" data-close aria-label="Tutup">×</button>
         </div>
         <div class="mb">
-          <p class="warnbox">Site keluar dari target Prometheus dan tidak dihitung di dashboard. SN NVR, riwayat, dan catatan tetap tersimpan di tab Arsip dan bisa dipulihkan.</p>
+          <p class="warnbox">Site berhenti dipantau dan tidak dihitung di dashboard. SN NVR, riwayat, dan catatan tetap tersimpan di tab Arsip dan bisa dipulihkan.</p>
           {% if close_form.non_field_errors %}{{ close_form.non_field_errors }}{% endif %}
           {% include "monitoring/_field.html" with field=close_form.reason %}
           {% include "monitoring/_field.html" with field=close_form.closed_on %}

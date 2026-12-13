@@ -115,7 +115,7 @@ def dashboard_payload(now=None, user=None):
     rows = []
     counts = Counter()
     for site in sites:
-        s = snap.statuses.get(site.pk) or st.SiteStatus(st.UNKNOWN, "Belum ada data probe")
+        s = snap.statuses.get(site.pk) or st.SiteStatus(st.UNKNOWN, "Belum ada data pengecekan")
         status = s.status if site.is_active else st.INACTIVE
         note = open_notes.get(site.pk)
         if status == st.OFFLINE and note and note.reason.excluded and not note.is_expired(today):
@@ -286,7 +286,7 @@ def restore_site(site, user):
     old = {"reason": site.closed_reason, "closed_on": site.closed_on.isoformat() if site.closed_on else None}
     site.closed_on, site.closed_reason, site.closed_note, site.closed_by = None, "", "", None
     site.save(update_fields=["closed_on", "closed_reason", "closed_note", "closed_by", "updated_at"])
-    record_audit(user, "restore", site, f"Pulihkan {site} dari arsip. Statusnya Belum terverifikasi sampai probe berikutnya.",
+    record_audit(user, "restore", site, f"Pulihkan {site} dari arsip. Statusnya Belum terverifikasi sampai pengecekan berikutnya.",
                  {"before": old})
 
 
@@ -341,15 +341,13 @@ def target_findings(snap, limit=10):
     if t is None or snap.source != "prometheus":
         return []
     out = []
-    groups = ", ".join(f"{n} {g}" for g, n in sorted(t.by_group.items()))
-    out.append(f"Prometheus memiliki {t.total} target web NVR" + (f" ({groups})" if groups else "")
-               + f"; {t.matched} cocok dengan inventaris.")
+    out.append(f"{t.total} alamat web NVR dipantau; {t.matched} cocok dengan inventaris.")
     if t.unmatched:
         sample = ", ".join(t.unmatched[:limit])
         more = f" dan {len(t.unmatched) - limit} lainnya" if len(t.unmatched) > limit else ""
-        out.append(f"{len(t.unmatched)} target di Prometheus belum ada di inventaris: {sample}{more}.")
+        out.append(f"{len(t.unmatched)} alamat yang dipantau belum ada di inventaris: {sample}{more}.")
     if t.sites_without_target:
-        out.append(f"{t.sites_without_target} site aktif di inventaris tidak punya target di Prometheus "
+        out.append(f"{t.sites_without_target} site aktif di inventaris belum terpantau "
                    "(tampil Belum terverifikasi).")
     return out
 

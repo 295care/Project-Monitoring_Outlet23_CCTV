@@ -526,3 +526,4 @@ a.cam-link:hover, a.chan-link:hover .cam-link { text-decoration: underline; }
   .switch .knob { width: 20px; height: 20px; }
   .switch[aria-checked="true"] .knob { transform: translateX(18px); }
 }
+.sn-auto { display: inline-block; margin-left: 6px; font-size: 10.5px; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #6fdc9f; border: 1px solid rgba(61,220,132,.35); border-radius: 9px; padding: 0 7px; vertical-align: 1px; }

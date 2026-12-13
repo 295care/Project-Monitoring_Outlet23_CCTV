@@ -60,7 +60,7 @@ class NvrSwapForm(forms.Form):
                                       widget=forms.NumberInput(attrs={"class": "m"}))
     reason = forms.ChoiceField(
         label="Alasan",
-        choices=[c for c in NvrRecord.REASON_CHOICES if c[0] != "awal"],
+        choices=[c for c in NvrRecord.REASON_CHOICES if c[0] not in ("awal", NvrRecord.REASON_AUTO)],
         initial=NvrRecord.REASON_ADD_CAMERA,
     )
     note = forms.CharField(label="Catatan", max_length=200, required=False)

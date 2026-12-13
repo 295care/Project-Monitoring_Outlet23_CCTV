@@ -12,6 +12,7 @@ Tidak ada perintah yang mengubah pengaturan NVR.
 """
 
 import os
+import re
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -26,6 +27,7 @@ from .models import ChannelAlias, ChannelEvent, ChannelPoll, ChannelStatus, Site
 
 STATUS_PATH = "/ISAPI/ContentMgmt/InputProxy/channels/status"
 NAMES_PATH = "/ISAPI/ContentMgmt/InputProxy/channels"
+DEVICE_PATH = "/ISAPI/System/deviceInfo"
 TIMEOUT = 10
 AUTH_PAUSE = timedelta(minutes=60)
 
@@ -62,6 +64,8 @@ class PollResult:
     channels: list = field(default_factory=list)
     error: str = ""
     auth_rejected: bool = False
+    serial: str = ""   # serialNumber lengkap dari NVR
+    model: str = ""
 
 
 def credentials():
@@ -152,6 +156,32 @@ def _opener(base, creds):
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), OneShotDigest(mgr))
 
 
+def parse_device(xml_text):
+    """(serialNumber, model) dari /ISAPI/System/deviceInfo."""
+    root = ET.fromstring(xml_text)
+    return _text(root, "serialNumber")[:80], _text(root, "model")[:60]
+
+
+# Serial Hikvision: <model><kode><YYYYMMDD><4 huruf><SN stiker 9 karakter><huruf penutup>,
+# mis. DS-7608NI-K2/8P0820200101CCRRD94609125WCVU -> D94609125 (SN yang tertulis di stiker dan di CMS).
+_SHORT_SN = re.compile(r"\d{8}[A-Z]{4}([A-Z]{1,2}\d{7,8})[A-Z]{2,5}$")
+
+
+def short_serial(serial):
+    """SN pendek (seperti di stiker) dari serial lengkap, atau "" kalau formatnya tidak dikenali."""
+    m = _SHORT_SN.search((serial or "").strip().upper())
+    if not m or len(m.group(1)) != 9:
+        return ""
+    return m.group(1)
+
+
+def same_nvr(stored_sn, serial):
+    """True kalau SN di CMS menunjuk NVR yang sama dengan serial dari NVR."""
+    a = re.sub(r"[^A-Z0-9]", "", (stored_sn or "").upper())
+    b = re.sub(r"[^A-Z0-9]", "", (serial or "").upper())
+    return bool(a) and bool(b) and (a == b or a in b)
+
+
 def _get(opener, url):
     try:
         with opener.open(url, timeout=TIMEOUT) as r:
@@ -176,7 +206,11 @@ def poll_nvr(address, creds):
             names = {}
         for c in channels:
             c.name = names.get(c.channel, "")
-        return PollResult(ok=True, channels=channels)
+        try:
+            serial, model = parse_device(_get(opener, base + DEVICE_PATH))
+        except Exception:  # SN hanya pelengkap; status kanal tetap disimpan
+            serial, model = "", ""
+        return PollResult(ok=True, channels=channels, serial=serial, model=model)
     except AuthRejected:
         return PollResult(ok=False, error="Login akun monitor ditolak NVR", auth_rejected=True)
     except ET.ParseError:
@@ -197,6 +231,8 @@ def save_result(site, result, now=None):
         poll.save()
         if not result.ok:
             return poll
+        if result.serial:
+            sync_serial(site, poll, result.serial, result.model, now)
         current = {c.channel: c for c in ChannelStatus.objects.filter(site=site)}
         seen = set()
         for c in result.channels:
@@ -222,6 +258,40 @@ def save_result(site, result, now=None):
             ChannelEvent.objects.filter(site=site, channel__in=gone, ended_at__isnull=True).update(ended_at=now)
             ChannelStatus.objects.filter(site=site, channel__in=gone).delete()
     return poll
+
+
+def sync_serial(site, poll, serial, model, now):
+    """Samakan SN NVR di CMS dengan yang dibaca dari NVR.
+
+    - SN di CMS kosong: diisi otomatis.
+    - SN berbeda: dicatat sebagai pergantian NVR, tapi baru setelah SN baru yang sama
+      terbaca dua kali berturut-turut (menghindari salah baca sesaat).
+    - Serial yang formatnya tidak dikenali hanya disimpan untuk ditampilkan, tidak mengubah SN.
+    """
+    from .models import NvrRecord
+    from .services import record_audit, swap_nvr
+
+    poll.nvr_serial, poll.nvr_model, poll.serial_at = serial, model, now
+    short = short_serial(serial)
+    if same_nvr(site.nvr_sn, serial) or not short:
+        poll.pending_serial = ""
+    elif not site.nvr_sn:
+        site.nvr_sn = short
+        site.save(update_fields=["nvr_sn", "updated_at"])
+        rec = NvrRecord.objects.filter(site=site, removed_at__isnull=True).order_by("-installed_at").first()
+        if rec and not rec.sn:
+            rec.sn = short
+            rec.save(update_fields=["sn"])
+        record_audit(None, "nvr_sn", site, f"SN NVR {site} diisi otomatis dari NVR: {short}",
+                     {"after": short, "serial": serial, "model": model})
+        poll.pending_serial = ""
+    elif poll.pending_serial != short:
+        poll.pending_serial = short  # tunggu satu kali baca lagi
+    else:
+        swap_nvr(site, None, short, site.channel_capacity, site.camera_count, NvrRecord.REASON_AUTO,
+                 f"Terdeteksi otomatis dari NVR{' (' + model + ')' if model else ''}")
+        poll.pending_serial = ""
+    poll.save(update_fields=["nvr_serial", "nvr_model", "serial_at", "pending_serial"])
 
 
 def pilot_sites():

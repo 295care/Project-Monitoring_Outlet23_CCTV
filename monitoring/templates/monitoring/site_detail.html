@@ -23,7 +23,8 @@
     <div class="box">
       <h2 class="panel-title">NVR terpasang</h2>
       <dl class="kv m" style="margin:10px 0 0">
-        <dt>SN</dt><dd class="{% if not site.nvr_sn %}warn{% endif %}">{{ site.nvr_sn|default:"belum diisi" }}</dd>
+        <dt>SN</dt><dd class="{% if not site.nvr_sn %}warn{% endif %}">{{ site.nvr_sn|default:"belum diisi" }}{% if sn_from_nvr %} <span class="sn-auto" title="Cocok dengan yang dibaca dari NVR lewat akun monitor, {{ chan_poll.serial_at|date:'d M H.i' }} WIB">cocok dengan NVR</span>{% endif %}</dd>
+        {% if chan_poll.nvr_serial %}<dt>Dari NVR</dt><dd class="small">{{ chan_poll.nvr_model|default:"—" }} · <span class="muted">{{ chan_poll.nvr_serial }}</span>{% if chan_poll.pending_serial %}<div class="tiny warn">SN baru terbaca: {{ chan_poll.pending_serial }}. Dicatat sebagai ganti NVR kalau terbaca sama lagi di pengecekan berikutnya.</div>{% endif %}</dd>{% endif %}
         <dt>Kamera / kanal</dt><dd class="{% if site.is_near_full %}warn{% endif %}">{{ site.camera_count|default_if_none:"—" }} / {{ site.channel_capacity|default_if_none:"—" }}</dd>
         <dt>Web NVR</dt><dd>{{ site.target }}</dd>
         <dt>Alamat probe</dt><dd>{{ site.probe_target|default:"belum diisi" }}</dd>

@@ -92,17 +92,24 @@ if [ "${1:-}" = "--uji-video" ]; then
     [ -f "$SDK/libhcnetsdk.so" ] || die "SDK belum dipasang."
     HOSTP="$(manage --alamat "$R")"; H="${HOSTP%%:*}"; P=$((8000 + R))
     OUT="$(mktemp -d)"; chown outlet23 "$OUT"
-    say "Data mentah SDK 8 detik dari R$R kanal $CH ($H:$P)"
-    runuser -u outlet23 -- env -i PATH=/usr/bin:/bin HCNETSDK_DIR="$SDK" \
+    echo "    Komponen SDK: $(ls "$SDK/HCNetSDKCom" 2>/dev/null | wc -l) file di HCNetSDKCom"
+    mkdir -p "$OUT/log"; chown outlet23 "$OUT/log"
+    say "Data mentah SDK dari R$R kanal $CH ($H:$P), 3 cara x 5 detik"
+    runuser -u outlet23 -- env -i PATH=/usr/bin:/bin HCNETSDK_DIR="$SDK" HIK_SDK_LOG="$OUT/log/" \
         LD_LIBRARY_PATH="$SDK:$SDK/HCNetSDKCom" /bin/sh -c '
         set -a; . /etc/outlet23/nvr-monitor.env; set +a
-        exec /usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py --host "$1" --port "$2" --channel "$3" --raw "$4" --seconds 8
+        exec /usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py --host "$1" --port "$2" --channel "$3" --raw "$4" --seconds 5
     ' uji "$H" "$P" "$CH" "$OUT/raw.bin" 2>&1 | grep -v 'loop\[' || true
+    echo "    Catatan SDK (baris penting):"
+    cat "$OUT"/log/* 2>/dev/null | grep -iE "error|fail|err=|realplay|stream|connect" | tail -12 | cut -c1-160 | sed 's/^/      /'
     if [ -s "$OUT/raw.bin" ]; then
         echo "    Dibaca sebagai MPEG-PS:"
         ffprobe -v error -f mpeg -show_entries stream=codec_name,width,height -of default=nw=1 "$OUT/raw.bin" 2>&1 | head -5 | sed 's/^/      /'
         echo "    Dibaca otomatis:"
         ffprobe -v error -show_entries format=format_name:stream=codec_name,width,height -of default=nw=1 "$OUT/raw.bin" 2>&1 | head -6 | sed 's/^/      /'
+    else
+        echo "    Tidak ada data video dari SDK; uji ffmpeg dilewati."
+        rm -rf "$OUT"; exit 0
     fi
     say "Mengambil video 8 detik dari R$R kanal $CH ($H:$P)"
     runuser -u outlet23 -- env -i PATH=/usr/bin:/bin HCNETSDK_DIR="$SDK" \

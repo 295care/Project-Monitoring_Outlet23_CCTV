@@ -49,23 +49,25 @@
     clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove("show"); }, 2600);
   }
 
+  function decodeBlob(blob) {
+    var url = URL.createObjectURL(blob), pre = new Image();
+    pre.src = url;
+    var ready = pre.decode ? pre.decode() : new Promise(function (ok) { pre.onload = ok; });
+    return ready.catch(function () {}).then(function () { return url; });
+  }
+
   function loadOne(img) {
     return fetch(img.getAttribute("data-snap") + "?t=" + Date.now(), {
       credentials: "same-origin", cache: "no-store"
     }).then(function (r) {
-      if (r.ok) return r.blob().then(function (b) {
-        var url = URL.createObjectURL(b), pre = new Image();
-        pre.src = url;
-        var ready = pre.decode ? pre.decode() : new Promise(function (ok) { pre.onload = ok; });
-        // Tukar setelah foto siap supaya tidak ada kedip saat diperbarui.
-        return ready.catch(function () {}).then(function () {
-          var old = img.src;
-          img.src = url;
-          img.parentNode.classList.add("has");
-          if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
-          msg(img, "");
-          return r.status;
-        });
+      if (r.ok) return r.blob().then(decodeBlob).then(function (url) {
+        if (isTileLive(img)) { URL.revokeObjectURL(url); return r.status; }
+        var old = img.src;
+        img.src = url;
+        img.parentNode.classList.add("has");
+        if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
+        msg(img, "");
+        return r.status;
       });
       return r.text().then(function (t) {
         if (!img.parentNode.classList.contains("has")) msg(img, (t || "Foto tidak tersedia").slice(0, 80));
@@ -83,7 +85,9 @@
     var i = 0;
     (function next() {
       if (i >= imgs.length) { busy = false; lastAt = new Date(); left = EVERY; paint(); return; }
-      loadOne(imgs[i++]).then(function (status) {
+      var im = imgs[i++];
+      if (isTileLive(im)) return next();
+      loadOne(im).then(function (status) {
         if (status === 401 || status === 403 || status === 503) {
           // Masalah akun/izin berlaku untuk semua kanal: tampilkan pesan yang sama, berhenti.
           var text = imgs[i - 1].parentNode.querySelector(".snap-msg").textContent;
@@ -316,6 +320,7 @@
   }
 
   function show(i, anim) {
+    stopGrid("Berhenti (modal dibuka)");
     if (!box) buildBox();
     stopLive();
     cur = i;
@@ -344,15 +349,202 @@
     wrap.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
   });
 
+  // --- Live view ukuran kecil langsung di thumbnail grid ---
+  var GRID_MAX_VIDEO = 6, GRID_WEB_INFLIGHT = 2, GRID_WEB_GAP = 350;
+  var gridBtn = document.getElementById("snap-grid-btn");
+  var gridStateEl = document.getElementById("snap-grid-state");
+  var gridLeft = 0, gridTick = null, webInflight = 0, webCursor = 0, webTimers = [], gridBlocked = false;
+
+  var gridTiles = imgs.map(function (img) {
+    var wrap = img.parentNode, src = img.getAttribute("data-live");
+    if (!src) return null;
+    return {
+      img: img, wrap: wrap, src: src,
+      mode: img.getAttribute("data-live-mode") || "web",
+      snapUrl: img.getAttribute("data-snap"),
+      video: wrap.querySelector(".snap-video"),
+      badge: wrap.querySelector(".snap-live-badge"),
+      btn: wrap.querySelector(".snap-live-btn"),
+      active: false, handle: null, frames: 0, fails: 0, t0: 0
+    };
+  }).filter(Boolean);
+
+  function isTileLive(img) {
+    return gridTiles.some(function (t) { return t.img === img && t.active; });
+  }
+
+  function paintGrid(note) {
+    if (!gridBtn || !gridStateEl) return;
+    var activeCount = gridTiles.filter(function (t) { return t.active; }).length;
+    var anyOn = activeCount > 0;
+    gridBtn.textContent = anyOn ? "■ Stop Live Grid" : "▶ Live Grid";
+    gridBtn.classList.toggle("primary", !anyOn);
+    gridStateEl.classList.toggle("running", anyOn && !gridBlocked && !document.hidden);
+    if (note) { gridStateEl.textContent = note; return; }
+    gridStateEl.textContent = anyOn
+      ? "● Live " + activeCount + "/" + gridTiles.length + " · berhenti " + mmss(gridLeft)
+      : "Mati";
+  }
+
+  function ensureGridTimer() {
+    if (gridTick) return;
+    gridLeft = LIVE_MAX;
+    gridTick = setInterval(function () {
+      gridLeft -= 1;
+      if (gridLeft <= 0) return stopGrid("Live grid berhenti otomatis (" + (LIVE_MAX / 60) + " mnt)");
+      paintGrid();
+    }, 1000);
+  }
+
+  function stopTile(t, note) {
+    t.active = false;
+    if (t.handle) { try { t.handle.stop(); } catch (e) { /* abaikan */ } t.handle = null; }
+    if (t.video) t.video.hidden = true;
+    t.wrap.classList.remove("is-live");
+    if (t.btn) t.btn.textContent = "▶";
+    if (t.badge) {
+      t.badge.textContent = note || "";
+      t.badge.hidden = !note;
+    }
+    if (!gridTiles.some(function (x) { return x.active; })) {
+      clearInterval(gridTick); gridTick = null;
+    }
+    paintGrid();
+  }
+
+  function pumpWebGrid() {
+    if (gridBlocked || document.hidden) return;
+    var webActive = gridTiles.filter(function (t) { return t.active && t.mode === "web"; });
+    if (!webActive.length) return;
+    while (webInflight < Math.min(GRID_WEB_INFLIGHT, webActive.length)) {
+      var t = webActive[webCursor++ % webActive.length];
+      webInflight += 1;
+      (function (tile, started) {
+        fetch(tile.snapUrl + "?live=1&t=" + started, { credentials: "same-origin", cache: "no-store" })
+          .then(function (r) {
+            if (r.status === 401 || r.status === 403 || r.status === 503) {
+              var err = new Error("akun"); err.fatal = true; throw err;
+            }
+            if (!r.ok) throw new Error("http");
+            return r.blob();
+          })
+          .then(decodeBlob)
+          .then(function (url) {
+            if (!tile.active) { URL.revokeObjectURL(url); return; }
+            var old = tile.img.src;
+            tile.img.src = url;
+            tile.wrap.classList.add("has");
+            if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
+            msg(tile.img, "");
+            tile.fails = 0;
+            tile.frames += 1;
+            var fps = (tile.frames / Math.max(1, (Date.now() - tile.t0) / 1000)).toFixed(1);
+            if (tile.badge) {
+              tile.badge.textContent = "● LIVE " + fps + " fps";
+              tile.badge.hidden = false;
+            }
+          })
+          .catch(function (e) {
+            if (!tile.active) return;
+            if (e && e.fatal) {
+              gridBlocked = true;
+              stopGrid("Berhenti: akun monitor bermasalah");
+              return;
+            }
+            tile.fails += 1;
+            if (tile.fails >= 4) stopTile(tile, "Kamera tidak merespons");
+            else if (tile.badge) { tile.badge.textContent = "Retry…"; tile.badge.hidden = false; }
+          })
+          .then(function () {
+            webInflight -= 1;
+            if (!gridBlocked && gridTiles.some(function (x) { return x.active && x.mode === "web"; })) {
+              var tm = setTimeout(function () {
+                webTimers = webTimers.filter(function (x) { return x !== tm; });
+                pumpWebGrid();
+              }, Math.max(40, GRID_WEB_GAP - (Date.now() - started)));
+              webTimers.push(tm);
+            }
+          });
+      })(t, Date.now());
+    }
+  }
+
+  function startTile(t) {
+    if (gridBlocked || t.active) return;
+    if (t.mode === "video") {
+      if (!window.Outlet23Live || !window.Outlet23Live.supported) {
+        if (t.badge) { t.badge.textContent = "MSE tidak didukung"; t.badge.hidden = false; }
+        return;
+      }
+      var videoOn = gridTiles.filter(function (x) { return x.active && x.mode === "video"; }).length;
+      if (videoOn >= GRID_MAX_VIDEO) {
+        if (t.badge) { t.badge.textContent = "Maks " + GRID_MAX_VIDEO + " video"; t.badge.hidden = false; }
+        return;
+      }
+      t.active = true;
+      t.wrap.classList.add("is-live");
+      if (t.btn) t.btn.textContent = "■";
+      if (t.badge) { t.badge.textContent = "Menyambung…"; t.badge.hidden = false; }
+      t.handle = window.Outlet23Live.start(t.video, t.src, function (kind, text) {
+        if (!t.active) return;
+        if (kind === "playing") {
+          if (t.video) t.video.hidden = false;
+          if (t.badge) t.badge.textContent = "● LIVE";
+        } else if (kind === "error") {
+          stopTile(t, text || "Error");
+        }
+      });
+    } else {
+      t.active = true; t.frames = 0; t.fails = 0; t.t0 = Date.now();
+      t.wrap.classList.add("is-live");
+      if (t.btn) t.btn.textContent = "■";
+      if (t.badge) { t.badge.textContent = "Menyambung…"; t.badge.hidden = false; }
+      pumpWebGrid();
+    }
+    ensureGridTimer();
+    paintGrid();
+  }
+
+  function stopGrid(note) {
+    webTimers.forEach(clearTimeout); webTimers = [];
+    clearInterval(gridTick); gridTick = null;
+    gridTiles.forEach(function (t) { if (t.active) stopTile(t); });
+    paintGrid(note);
+  }
+
+  gridTiles.forEach(function (t) {
+    if (!t.btn) return;
+    t.btn.addEventListener("click", function (e) {
+      e.stopPropagation(); e.preventDefault();
+      if (t.active) stopTile(t); else startTile(t);
+    });
+    t.btn.addEventListener("keydown", function (e) { e.stopPropagation(); });
+  });
+
+  if (gridBtn) {
+    gridBtn.addEventListener("click", function () {
+      if (gridTiles.some(function (t) { return t.active; })) return stopGrid();
+      gridBlocked = false;
+      var started = 0;
+      gridTiles.forEach(function (t) {
+        if (t.mode === "video" && started >= GRID_MAX_VIDEO) return;
+        startTile(t);
+        if (t.mode === "video") started += 1;
+      });
+    });
+  }
+
   if (sw) {
     sw.addEventListener("click", function () { setOn(!on, true); });
     try { on = window.localStorage.getItem(KEY) === "1"; } catch (e) { on = false; }
   }
   document.addEventListener("visibilitychange", function () {
     if (document.hidden && live) stopLive("Live dihentikan karena tab ditinggal");
+    if (document.hidden && gridTiles.some(function (t) { return t.active; })) stopGrid("Dijeda (tab tidak dilihat)");
     if (!document.hidden && on && lastAt && (Date.now() - lastAt) / 1000 >= EVERY) loadAll();
     paint();
   });
   loadAll();
   paint();
+  paintGrid();
 })();

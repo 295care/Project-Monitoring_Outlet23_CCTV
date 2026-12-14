@@ -5,7 +5,7 @@
 {% block content %}
 <div class="topline">
   <div>
-    <p class="small" style="margin:0 0 6px"><a href="{% url 'site_list' %}">← Kelola Site</a></p>
+    <p style="margin:0 0 10px"><a class="btn small back-btn" href="{{ back_url }}" data-back><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"></path><path d="M12 19l-7-7 7-7"></path></svg>Kembali ke {{ back_label }}</a></p>
     <h1>{{ site.name }} <span class="m muted" style="font-size:16px">R{{ site.router_number }} · {{ site.site_id }}</span></h1>
     {% if site.is_archived %}<p class="sub"><span class="st-ina">DITUTUP PERMANEN</span> {{ site.closed_on|date:"d M Y" }} · {{ site.closed_reason_label }}{% if site.closed_note %} · {{ site.closed_note }}{% endif %} · oleh {{ site.closed_by.get_username|default:"—" }}</p>
     {% elif not site.is_active %}<p class="sub"><span class="st-ina">NONAKTIF</span> {{ site.inactive_reason }}</p>{% endif %}

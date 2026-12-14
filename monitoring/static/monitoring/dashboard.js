@@ -168,7 +168,7 @@
   }
 
   function siteUrl(s) {
-    return data.can_note && window.SITE_URL ? window.SITE_URL.replace("/0/", "/" + s.pk + "/") : null;
+    return data.can_note && window.SITE_URL ? window.SITE_URL.replace("/0/", "/" + s.pk + "/") + "?dari=dashboard" : null;
   }
 
   function camIcon() {

@@ -83,6 +83,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .btn:hover { color: var(--text); background: var(--panel-2); }
 .btn.primary { background: #1f4f86; border-color: #2e6bb0; color: #fff; }
 .btn.small { padding: 5px 10px; font-size: 12px; }
+.btn.back-btn { color: var(--text); font-weight: 500; }
 .live { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2e4a6e; background: #13243a; color: #d4e6ff; text-decoration: none; font-size: 12px; font-weight: 500; padding: 6px 10px; border-radius: 4px; white-space: nowrap; }
 .live:hover { color: #fff; background: #1a3150; }
 

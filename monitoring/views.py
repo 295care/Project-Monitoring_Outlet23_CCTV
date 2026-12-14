@@ -165,10 +165,39 @@ def site_edit(request, pk):
     return render(request, "monitoring/site_form.html", _form_ctx(form, site, limited))
 
 
+# Tombol kembali di detail site: ke halaman asal pengguna, bukan selalu ke Kelola Site.
+# Hanya nilai dari daftar ini yang diterima, jadi tidak bisa dipakai untuk mengarahkan ke luar aplikasi.
+BACK_TARGETS = {
+    "dashboard": ("dashboard", "", "Dashboard", "dashboard"),
+    "sites": ("site_list", "", "Kelola Site", "sites"),
+    "arsip": ("site_list", "?tab=arsip", "Arsip site", "sites"),
+}
+BACK_SESSION_KEY = "site_back"
+
+
+def _back_key(request, site):
+    """Asal halaman dari ?dari=..., diingat per site di sesi agar tetap benar setelah simpan form."""
+    key = request.GET.get("dari")
+    if key in BACK_TARGETS:
+        if request.method == "GET":
+            request.session[BACK_SESSION_KEY] = {"pk": site.pk, "dari": key}
+        return key
+    saved = request.session.get(BACK_SESSION_KEY) or {}
+    if saved.get("pk") == site.pk and saved.get("dari") in BACK_TARGETS:
+        return saved["dari"]
+    return "arsip" if site.is_archived else "sites"
+
+
+def _back_ctx(request, site):
+    key = _back_key(request, site)
+    name, query, label, nav = BACK_TARGETS[key]
+    return {"back_url": reverse(name) + query, "back_label": label, "nav": nav}
+
+
 def _detail_ctx(request, site, swap_form=None, close_form=None, maint_form=None):
     return {
         "maint_form": maint_form or MaintenanceForm(site=site),
-        "nav": "sites",
+        **_back_ctx(request, site),
         "site": site,
         "history": site.nvr_history.select_related("recorded_by"),
         "notes": note_history(site),

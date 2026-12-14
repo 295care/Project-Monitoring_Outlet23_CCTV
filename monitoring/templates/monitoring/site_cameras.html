@@ -9,7 +9,7 @@
     <h1>{{ site.name }} <span class="m muted" style="font-size:16px">R{{ site.router_number }} · {{ site.site_id }}</span></h1>
     <p class="sub">Foto kamera terbaru dari NVR. Klik foto untuk memperbesar.</p>
   </div>
-  {% if user_is_operator %}<div><a class="btn" href="{% url 'site_detail' site.pk %}">Detail site</a></div>{% endif %}
+  {% if user_is_operator %}<div><a class="btn" href="{% url 'site_detail' site.pk %}?dari=dashboard">Detail site</a></div>{% endif %}
 </div>
 {% include "monitoring/_kamera.html" with can_edit=False %}
 {% endblock %}

@@ -371,9 +371,9 @@ class LinkTests(TestCase):
         self.client.force_login(op)
         page = self.client.get(reverse("site_list")).content.decode()
         detail = reverse("site_detail", args=[site.pk])
-        self.assertIn(f'href="{detail}#kamera"', page)
-        self.assertIn(f'href="{reverse("site_detail", args=[other.pk])}"', page)
-        self.assertNotIn(f'href="{reverse("site_detail", args=[other.pk])}#kamera"', page)
+        self.assertIn(f'href="{detail}?dari=sites#kamera"', page)
+        self.assertIn(f'href="{reverse("site_detail", args=[other.pk])}?dari=sites"', page)
+        self.assertNotIn(f'href="{reverse("site_detail", args=[other.pk])}?dari=sites#kamera"', page)
         self.assertIn("window.SITE_URL", self.client.get(reverse("dashboard")).content.decode())
 
 

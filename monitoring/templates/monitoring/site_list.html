@@ -54,7 +54,7 @@
                 </form>
               </details>
               {% else %}<div class="tiny muted">Ada riwayat, tidak bisa dihapus</div>{% endif %}
-              {% else %}<a class="btn small" href="{% url 'site_detail' s.pk %}">Lihat</a>{% endif %}
+              {% else %}<a class="btn small" href="{% url 'site_detail' s.pk %}?dari=arsip">Lihat</a>{% endif %}
             </td>
           </tr>
         {% empty %}
@@ -74,18 +74,18 @@
         {% for s in sites %}
           <tr{% if s.check_level %} class="q-{{ s.check_level }}"{% endif %}>
             <td class="m small">{{ s.site_id }}</td>
-            <th scope="row"><a class="site-link" href="{% url 'site_detail' s.pk %}" title="Buka detail site">{{ s.name|default:"(tanpa nama)" }}</a>
+            <th scope="row"><a class="site-link" href="{% url 'site_detail' s.pk %}?dari=sites" title="Buka detail site">{{ s.name|default:"(tanpa nama)" }}</a>
               {% if s.issues %}<div class="q-badges">{% for i in s.issues|slice:":2" %}<span class="q-badge {{ i.level }}" title="{{ i.detail }}">{{ i.label }}</span>{% endfor %}{% if s.issues|length > 2 %}<span class="q-badge more" title="{% for i in s.issues|slice:'2:' %}{{ i.label }}: {{ i.detail }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}">+{{ s.issues|length|add:"-2" }}</span>{% endif %}</div>{% endif %}
               {% if not s.is_active %}<div><span class="st-ina">NONAKTIF</span> <span class="tiny muted">{{ s.inactive_reason }}</span></div>
               {% elif s.notes %}<div class="tiny muted">{{ s.notes }}</div>{% endif %}
             </th>
             <td class="m">{{ s.router_number }}</td>
             <td class="m small">{{ s.target }}{% if s.probe_target %}<div class="tiny muted">publik {{ s.probe_target }}</div>{% else %}<div class="tiny warn">alamat publik kosong</div>{% endif %}</td>
-            <td class="m{% if s.is_near_full %} warn{% endif %}">{% if s.camera_count is not None %}{{ s.camera_count }}{% if s.channel_capacity %}/{{ s.channel_capacity }}{% endif %}{% else %}<span class="faint">—</span>{% endif %}{% if s.channel_check %}<div><a class="cam-link" href="{% url 'site_detail' s.pk %}#kamera" title="Foto dan status kamera per kanal (uji coba)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>Lihat kamera</a></div>{% endif %}</td>
+            <td class="m{% if s.is_near_full %} warn{% endif %}">{% if s.camera_count is not None %}{{ s.camera_count }}{% if s.channel_capacity %}/{{ s.channel_capacity }}{% endif %}{% else %}<span class="faint">—</span>{% endif %}{% if s.channel_check %}<div><a class="cam-link" href="{% url 'site_detail' s.pk %}?dari=sites#kamera" title="Foto dan status kamera per kanal (uji coba)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>Lihat kamera</a></div>{% endif %}</td>
             <td class="m small{% if not s.nvr_sn %} warn{% endif %}">{{ s.nvr_sn|default:"belum diisi" }}</td>
             <td style="white-space:nowrap">
               <a class="btn small" href="{% url 'site_edit' s.pk %}">Edit</a>
-              {% url 'site_detail' s.pk as detail_url %}
+              {% url 'site_detail' s.pk as detail_base %}{% with detail_url=detail_base|add:"?dari=sites" %}
               <details class="menu">
                 <summary class="btn small icon" title="Pengaturan site" aria-label="Pengaturan site {{ s.name }}">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
@@ -101,7 +101,7 @@
                   {% if user_is_admin %}<hr>
                   <a role="menuitem" class="danger" href="{{ detail_url }}#tutup" data-dialog="tutup">Tutup permanen</a>{% endif %}
                 </div>
-              </details>
+              </details>{% endwith %}
             </td>
           </tr>
         {% empty %}

@@ -31,6 +31,26 @@
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>
+    {% if fill_on %}
+    <div class="box fill-box" id="data-kamera">
+      <h2 class="panel-title">Data kamera belum lengkap <span class="fill-badge">{% if fill %}{{ fill.get_state_display|lower }}{% else %}menunggu diambil{% endif %}</span></h2>
+      <p class="small" style="margin:8px 0 0">Kanal, status tiap kamera, SN kamera dan foto kamera diambil otomatis dari NVR begitu NVR online (dicek tiap 5 menit, dicoba ulang sampai sekitar 1 jam 45 menit kalau gagal).</p>
+      <p class="small {% if fill.state == 'failed' or fill_need_account %}warn{% else %}muted{% endif %}" style="margin:6px 0 0">{{ fill_text }}{% if fill.last_try_at %} <span class="tiny muted">Terakhir dicoba {{ fill.last_try_at|date:"d M H.i" }} WIB.</span>{% endif %}</p>
+      {% if user_is_admin %}
+      <form method="post" action="{% url 'site_camera_fill' site.pk %}" class="fill-form">
+        {% csrf_token %}
+        {% if fill_need_account %}
+        <p class="tiny muted" style="margin:0">Buat akun lihat-saja <span class="m">monitor</span> di NVR ini: isi akun admin NVR. Password hanya dipakai sekali, tidak disimpan. Login dicoba satu kali saja supaya NVR tidak mengunci IP server.</p>
+        <div class="fill-pw">
+          <input name="admin_user" value="admin" maxlength="32" autocomplete="off" aria-label="Nama akun admin NVR" style="max-width:120px">
+          <input name="admin_password" type="password" autocomplete="new-password" placeholder="Password admin NVR" aria-label="Password admin NVR">
+        </div>
+        {% endif %}
+        <button class="btn primary" type="submit">{% if fill_need_account %}Buat akun monitor &amp; ambil data{% else %}Ambil data sekarang{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if chan_on %}
     {% include "monitoring/_kamera.html" with can_edit=True %}
     {% if chan_names and not site.is_archived %}

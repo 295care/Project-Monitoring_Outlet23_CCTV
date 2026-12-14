@@ -5,9 +5,9 @@ from collections import Counter
 from django.conf import settings
 from django.utils import timezone
 
-from . import channels, quality
+from . import autofill, channels, quality
 from . import status as st
-from .models import AuditLog, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
+from .models import AuditLog, CameraFill, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
@@ -111,6 +111,8 @@ def dashboard_payload(now=None, user=None):
     }
     auto_closed = close_recovered_notes(snap, open_notes, now)
     issues = quality.check_sites(sites, snap, open_notes, today)
+    incomplete = set(autofill.incomplete_sites(Site.objects.filter(pk__in=[s.pk for s in sites])).values_list("pk", flat=True))
+    fills = {f.site_id: f for f in CameraFill.objects.filter(site_id__in=incomplete)}
 
     rows = []
     counts = Counter()
@@ -145,6 +147,8 @@ def dashboard_payload(now=None, user=None):
             "near_full": site.is_near_full,
             "live_view_url": site.live_view_url if status == st.ONLINE else None,
             "chan": channels.site_summary(site, site.channel_capacity) if status == st.ONLINE else None,
+            "fill": ({"label": autofill.short_state(fills.get(site.pk)), "text": autofill.state_text(fills.get(site.pk), site)}
+                     if status == st.ONLINE and site.pk in incomplete else None),
         })
 
     active_total = sum(counts[k] for k in (st.ONLINE, st.OFFLINE, st.KNOWN, st.UNKNOWN))

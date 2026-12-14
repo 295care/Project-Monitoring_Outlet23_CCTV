@@ -303,6 +303,7 @@ class AuditLog(models.Model):
         ("monitor", "Akun monitor NVR"),
         ("camera_swap", "Ganti kamera"),
         ("export", "Ekspor laporan"),
+        ("camera_fill", "Data kamera otomatis"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -497,6 +498,37 @@ class ChannelPoll(models.Model):
     # ("" = belum dicoba, "-" = tidak ada yang berhasil; dicoba lagi besok).
     camera_info_path = models.CharField(max_length=120, blank=True)
     camera_info_at = models.DateTimeField(null=True, blank=True)
+
+
+class CameraFill(models.Model):
+    """Pengambilan otomatis data kamera untuk site yang datanya belum lengkap.
+
+    Dipakai untuk NVR baru dan NVR yang offline sejak website dibuat: begitu NVR terlihat
+    online, server membaca kanal dan kamera lewat akun monitor, dengan coba ulang bila gagal.
+    """
+
+    WAITING, TRYING, DONE, NEED_ACCOUNT, FAILED = "waiting", "trying", "done", "need_account", "failed"
+    STATES = [
+        (WAITING, "Menunggu NVR online"),
+        (TRYING, "Sedang diambil"),
+        (DONE, "Selesai"),
+        (NEED_ACCOUNT, "Akun monitor belum ada di NVR"),
+        (FAILED, "Gagal setelah beberapa percobaan"),
+    ]
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="camera_fill")
+    state = models.CharField(max_length=14, choices=STATES, default=WAITING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    online_at = models.DateTimeField(null=True, blank=True, help_text="Kapan NVR terlihat online (awal pengambilan).")
+    next_try_at = models.DateTimeField(null=True, blank=True)
+    last_try_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=200, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    # Admin sengaja mematikan "Pantau kamera per kanal": jangan dinyalakan lagi otomatis.
+    opted_out = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.site} · {self.get_state_display()}"
 
 
 class ChannelStatus(models.Model):

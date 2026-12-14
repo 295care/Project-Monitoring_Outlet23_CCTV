@@ -320,7 +320,7 @@
   }
 
   function show(i, anim) {
-    stopGrid("Berhenti (modal dibuka)");
+    if (gridTiles.some(function (t) { return t.active; })) stopGrid("Berhenti (modal dibuka)");
     if (!box) buildBox();
     stopLive();
     cur = i;
@@ -516,7 +516,10 @@
     if (!t.btn) return;
     t.btn.addEventListener("click", function (e) {
       e.stopPropagation(); e.preventDefault();
-      if (t.active) stopTile(t); else startTile(t);
+      if (t.active) return stopTile(t);
+      // Setelah berhenti karena akun bermasalah, klik baru boleh mencoba lagi.
+      if (!gridTiles.some(function (x) { return x.active; })) gridBlocked = false;
+      startTile(t);
     });
     t.btn.addEventListener("keydown", function (e) { e.stopPropagation(); });
   });

@@ -185,7 +185,21 @@
     return svg;
   }
 
+  // NVR baru / lama offline: data kamera sedang diisi otomatis.
+  function fillBadge(s) {
+    var u = siteUrl(s);
+    var attrs = { cls: "fill-badge", text: "data belum lengkap", title: s.fill.text };
+    var badge = u ? el("a", Object.assign(attrs, { href: u + "#data-kamera" })) : el("span", attrs);
+    return el("div", null, [badge, el("div", { cls: "tiny muted", text: s.fill.label, title: s.fill.text })]);
+  }
+
   function camCell(s) {
+    var td = camCellBase(s);
+    if (s.fill) td.appendChild(fillBadge(s));
+    return td;
+  }
+
+  function camCellBase(s) {
     if (s.chan) return chanCell(s.chan, camUrl(s), s.name);
     if (s.cams === null) return el("td", null, [el("span", { cls: "m faint", text: "—" }), el("div", { cls: "tiny muted", text: "belum diisi" })]);
     var txt = s.cap ? s.cams + "/" + s.cap : String(s.cams);

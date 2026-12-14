@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import channels
+from . import autofill, channels
 from . import history as hist
 from . import quality
 from . import reports
@@ -159,6 +159,8 @@ def site_edit(request, pk):
         changes = _diff(form)
         with transaction.atomic():
             site = form.save()
+            if "channel_check" in form.changed_data:
+                autofill.set_opt_out(site, not site.channel_check)
             if changes:
                 record_audit(request.user, "update", site, f"Edit site {site}: {', '.join(changes)}", changes)
         messages.success(request, f"Perubahan {site} disimpan.")
@@ -207,7 +209,17 @@ def _detail_ctx(request, site, swap_form=None, close_form=None, maint_form=None)
         "can_delete": not site.has_history(),
         "audit": AuditLog.objects.filter(site=site).select_related("user")[:20],
         **_channel_ctx(site),
+        **_fill_ctx(site),
     }
+
+
+def _fill_ctx(site):
+    """Kotak "Data kamera belum lengkap" untuk NVR baru / NVR yang lama offline."""
+    if site.is_archived or not autofill.is_incomplete(site):
+        return {}
+    fill = autofill._fill_for(site)
+    return {"fill_on": True, "fill": fill if fill.pk else None, "fill_text": autofill.state_text(fill, site),
+            "fill_need_account": fill.state == fill.NEED_ACCOUNT}
 
 
 def _channel_ctx(site):
@@ -286,6 +298,42 @@ def site_channel_snapshot(request, pk, ch):
     resp["Cache-Control"] = "private, no-store"
     resp["X-Content-Type-Options"] = "nosniff"
     return resp
+
+
+@require_POST
+@admin_required
+def site_camera_fill(request, pk):
+    """Tombol "Ambil data sekarang". Password admin NVR (opsional) hanya dipakai di memori untuk
+    membuat akun monitor di NVR ini; tidak disimpan di database, log, maupun audit."""
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    url = reverse("site_detail", args=[site.pk]) + "#data-kamera"
+    if not site.probe_target:
+        messages.error(request, "Alamat publik site ini belum diisi.")
+        return redirect(url)
+    creds = channels.credentials()
+    if creds is None:
+        messages.error(request, "Akun monitor NVR belum diatur di server (sudo outlet23-nvr-monitor).")
+        return redirect(url)
+    poll = ChannelPoll.objects.filter(site=site).first()
+    admin_pw = request.POST.get("admin_password", "")
+    admin_user = (request.POST.get("admin_user") or "admin").strip()[:32]
+    if poll and poll.retry_after and poll.retry_after > timezone.now() and not admin_pw:
+        messages.error(request, "Login ke NVR ini baru saja ditolak. Coba lagi setelah "
+                       f"{timezone.localtime(poll.retry_after):%H.%M} supaya IP server tidak dikunci NVR.")
+        return redirect(url)
+    with transaction.atomic():
+        if admin_pw:
+            fill, res = autofill.setup_and_fill(site, (admin_user, admin_pw), creds, request.user)
+            ok, msg = res.ok, res.message
+        else:
+            fill, res = autofill.fill_now(site, creds, request.user)
+            ok, msg = res.ok, res.error
+    del admin_pw
+    if ok:
+        messages.success(request, f"Data kamera {site} berhasil diambil: {site.channels.count()} kanal terbaca.")
+    else:
+        messages.error(request, f"Data kamera {site} belum bisa diambil: {msg}")
+    return redirect(url)
 
 
 def _label_swap(x, alias):

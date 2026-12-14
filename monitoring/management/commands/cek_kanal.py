@@ -8,11 +8,15 @@ Dijalankan otomatis tiap 5 menit oleh outlet23-kanal.timer. Akun NVR dibaca dari
     python manage.py cek_kanal --aktifkan 1 2    # jadikan router 1 dan 2 site uji coba
     python manage.py cek_kanal --nonaktifkan 2
     python manage.py cek_kanal --daftar          # lihat site uji coba dan hasil terakhir
+    python manage.py cek_kanal --isi-sekarang    # ambil data kamera semua site yang belum lengkap sekarang juga
+
+Setiap jalan juga mengisi otomatis data kamera site yang belum lengkap (NVR baru atau NVR yang
+offline sejak website dibuat) begitu NVR-nya online. Lihat monitoring/autofill.py.
 """
 
 from django.core.management.base import BaseCommand, CommandError
 
-from monitoring import channels
+from monitoring import autofill, channels
 from monitoring.models import Site
 
 
@@ -24,6 +28,8 @@ class Command(BaseCommand):
         parser.add_argument("--nonaktifkan", nargs="+", type=int, metavar="ROUTER")
         parser.add_argument("--daftar", action="store_true")
         parser.add_argument("--quiet", action="store_true")
+        parser.add_argument("--isi-sekarang", action="store_true",
+                            help="Coba ambil data kamera semua site belum lengkap yang online sekarang juga.")
 
     def _toggle(self, routers, value):
         sites = list(Site.objects.filter(router_number__in=routers, closed_on__isnull=True))
@@ -35,6 +41,7 @@ class Command(BaseCommand):
                 raise CommandError(f"{s} belum punya alamat probe (IP publik:port).")
             s.channel_check = value
             s.save(update_fields=["channel_check", "updated_at"])
+            autofill.set_opt_out(s, not value)
             self.stdout.write(f"{'Aktif' if value else 'Nonaktif'}: {s} ({s.probe_target})")
 
     def handle(self, *args, **o):
@@ -60,8 +67,16 @@ class Command(BaseCommand):
             if not o["quiet"]:
                 self.stdout.write("Akun monitor NVR belum diatur. Jalankan: sudo outlet23-nvr-monitor")
             return
+        if not o["isi_sekarang"]:
+            self._check(creds, o["quiet"])
+        for site, fill in autofill.run(creds, force=o["isi_sekarang"]):
+            if not o["quiet"] or fill.state == fill.DONE:
+                self.stdout.write(f"Isi otomatis {site}: {fill.get_state_display()}"
+                                  + (f" ({fill.last_error})" if fill.last_error else ""))
+
+    def _check(self, creds, quiet):
         for site, res in channels.check_all(creds):
-            if o["quiet"]:
+            if quiet:
                 continue
             if res.ok:
                 up = sum(1 for c in res.channels if c.online)

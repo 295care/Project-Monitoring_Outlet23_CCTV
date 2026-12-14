@@ -573,3 +573,10 @@ dialog.lightbox.closing::backdrop { animation: lb-fade .17s ease-in reverse forw
 @keyframes lb-from-left { from { opacity: .6; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { dialog.lightbox[open], dialog.lightbox.closing, .lb-stage img { animation: none !important; } }
 .lb-stage img[hidden], .lb-stage video[hidden] { display: none; }
+
+/* Data kamera belum lengkap (NVR baru / lama offline): diisi otomatis */
+.fill-badge { display: inline-block; white-space: nowrap; margin-top: 3px; font-size: 10.5px; color: var(--amber); border: 1px solid rgba(240,180,41,.4); border-radius: 9px; padding: 0 7px; text-decoration: none; text-transform: none; letter-spacing: 0; font-weight: 500; vertical-align: 1px; }
+a.fill-badge:hover { background: rgba(240,180,41,.12); }
+.fill-box { border-left: 3px solid var(--amber); }
+.fill-form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 10px; }
+.fill-pw { display: flex; gap: 6px; flex-wrap: wrap; }

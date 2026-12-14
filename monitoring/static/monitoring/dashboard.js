@@ -16,8 +16,9 @@
   var data = null;
   var prevStatus = null, lastViewKey = null;
   var $ = function (id) { return document.getElementById(id); };
-  var RANK = { offline: 0, known: 1, unknown: 2, online: 3, inactive: 4 };
-  var TITLES = { offline: "Outlet offline", known: "Offline diketahui", online: "Outlet online", unknown: "Belum terverifikasi", all: "Semua site" };
+  var RANK = { offline: 0, needs_check: 1, known: 2, unknown: 3, online: 4, not_installed: 5, inactive: 6 };
+  var TITLES = { offline: "Outlet offline", known: "Offline diketahui", online: "Outlet online", unknown: "Belum terverifikasi",
+    needs_check: "Perlu dicek: belum pernah online", not_installed: "Belum terpasang", all: "Semua site" };
 
   function matches(s, q) {
     if (!q) return true;
@@ -90,6 +91,8 @@
     else if (s.status === "known") badge = el("span", { cls: "st-known", text: "OFFLINE · DIKETAHUI" });
     else if (s.status === "online") badge = el("span", { cls: "st-on", text: "ONLINE" });
     else if (s.status === "unknown") badge = el("span", { cls: "st-unk", text: "BELUM TERVERIFIKASI" });
+    else if (s.status === "needs_check") badge = el("span", { cls: "st-chk", text: "PERLU DICEK" });
+    else if (s.status === "not_installed") badge = el("span", { cls: "st-new", text: "BELUM TERPASANG" });
     else badge = el("span", { cls: "st-ina", text: "NONAKTIF" });
     // Online: cukup badge, detail teknis (HTTP 200) hanya di tooltip.
     if (s.reason) badge.setAttribute("title", s.reason);
@@ -106,7 +109,7 @@
   }
 
   function noteButton(s) {
-    if (!(data.can_note && (s.status === "offline" || s.status === "known"))) return null;
+    if (!(data.can_note && (s.status === "offline" || s.status === "known" || s.status === "needs_check"))) return null;
     var btn = el("button", { type: "button", cls: "btn small", text: s.note ? "Ubah catatan" : "Catat alasan",
       "aria-label": (s.note ? "Ubah catatan " : "Catat alasan offline ") + s.name });
     btn.addEventListener("click", function () { openNote(s); });
@@ -271,6 +274,8 @@
     setNum("n-online", c.online);
     setNum("n-total", c.total);
     setNum("n-unknown", c.unknown);
+    setNum("n-not_installed", c.not_installed || 0);
+    $("setup-note").textContent = (c.needs_check ? c.needs_check + " site lain perlu dicek · " : "") + "belum pernah online sejak dipantau, tidak dihitung gangguan";
     $("pct").textContent = String(c.online_pct).replace(".", ",");
     $("card-offline").classList.toggle("hot", c.offline > 0);
     $("off-note").textContent = c.offline > 0 ? "Web NVR gagal merespons dan belum ada alasan" : "Tidak ada gangguan tanpa alasan";
@@ -285,7 +290,7 @@
     if (state.filter === null) state.filter = c.offline > 0 ? "offline" : "all";
     fillReasonFilter();
     $("rf-check").textContent = "Perlu dicek data (" + (c.check || 0) + ")";
-    ["offline", "known", "online", "unknown"].forEach(function (f) {
+    ["offline", "known", "online", "unknown", "not_installed"].forEach(function (f) {
       $("card-" + f).setAttribute("aria-pressed", String(state.filter === f));
     });
 
@@ -295,7 +300,8 @@
 
     $("tbl-name").textContent = state.rf === "check" ? "Perlu dicek data" : TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
-    var tabCounts = { offline: c.offline, known: c.known, online: c.online, unknown: c.unknown, all: data.sites.length };
+    var tabCounts = { offline: c.offline, known: c.known, online: c.online, unknown: c.unknown,
+      needs_check: c.needs_check || 0, not_installed: c.not_installed || 0, all: data.sites.length };
     document.querySelectorAll("[data-count]").forEach(function (b) { b.textContent = tabCounts[b.getAttribute("data-count")]; });
     document.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-pressed", String(state.filter === b.getAttribute("data-tab"))); });
     paintSort();

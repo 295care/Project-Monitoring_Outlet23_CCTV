@@ -29,7 +29,8 @@ class Base(TestCase):
         self.op = make_user("op", OPERATOR)
         self.viewer = make_user("vw", VIEWER)
         mk = lambda n, **kw: Site.objects.create(site_id=f"S23-{n:03d}", name=f"Site {n}", router_number=n,
-                                                  nvr_host=f"192.168.{30 + n}.100", **kw)
+                                                  nvr_host=f"192.168.{30 + n}.100",
+                                                  first_online_at=timezone.now() - timedelta(days=3), **kw)
         self.a, self.b, self.c = mk(1), mk(2), mk(3)
         self.statuses = {self.a.pk: st.ONLINE, self.b.pk: st.OFFLINE, self.c.pk: st.OFFLINE}
         patcher = mock.patch.object(st, "get_snapshot", side_effect=self.fake_snapshot)

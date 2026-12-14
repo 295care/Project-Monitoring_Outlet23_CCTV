@@ -65,13 +65,15 @@ class ViewTests(TestCase):
         data = self.client.get(reverse("status_api")).json()
         c = data["counts"]
         active = Site.objects.filter(is_active=True).count()
-        self.assertEqual(c["online"] + c["offline"] + c["known"] + c["unknown"], active)
+        self.assertEqual(c["online"] + c["offline"] + c["known"] + c["unknown"] + c["needs_check"]
+                         + c["not_installed"], active)
+        self.assertEqual(c["total"], active - c["not_installed"])
         # data contoh: "Internet belum ready" -> diketahui; "Menunggu teknisi" dan catatan lewat -> tetap Offline
         self.assertEqual(c["known"], 1)
         notes = [r["note"] for r in data["sites"] if r["note"]]
         self.assertEqual(len(notes), 3)
         self.assertTrue(any(n["expired"] for n in notes))
-        self.assertEqual(c["total"], active)
+        self.assertEqual(c["not_installed"], 1)  # router 157: site baru tanpa SN dan alamat publik
         self.assertEqual(c["inactive"], Site.objects.filter(is_active=False).count())
         self.assertGreater(c["offline"], 0)
         for row in data["sites"]:

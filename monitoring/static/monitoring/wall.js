@@ -17,6 +17,7 @@
     setNum("n-total", c.total);
     $("pct").textContent = String(c.online_pct).replace(".", ",");
     setNum("n-unknown", c.unknown);
+    setNum("n-setup", (c.not_installed || 0) + (c.needs_check || 0));
     $("hdr").classList.toggle("alarm", c.offline > 0);
 
     var off = data.sites.filter(function (s) { return s.status === "offline"; }).sort(function (a, b) {

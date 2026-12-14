@@ -61,6 +61,18 @@ diganti saat login pertama. Login salah 5 kali mengunci akun 30 menit.
 | Tambah, tutup, pulihkan site | – | – | ya |
 | Kelola alasan offline | – | – | ya |
 | Kelola pengguna | – | – | ya |
+| Laporan PDF/CSV (offline, daftar NVR) | – | – | ya |
+
+### Laporan (Admin)
+
+Menu **Laporan** berisi dua unduhan. Setiap unduhan dicatat di audit log.
+
+* **Laporan offline NVR (PDF)**: harian, mingguan, bulanan, atau rentang tanggal
+  (paling panjang 366 hari). Isinya ringkasan, 10 site dengan downtime terlama,
+  site yang belum pulih, dan rincian tiap kejadian dari perekam `catat_offline`.
+* **Daftar NVR terpasang (PDF dan CSV)**: semua site yang belum ditutup.
+
+PDF dibuat dengan ReportLab (Python murni, tidak butuh paket sistem tambahan).
 
 Catatan: sebelumnya grup **Operator** hanya bisa melihat. Sekarang Operator bisa
 mencatat alasan offline dan mengubah data site. Akun yang hanya perlu melihat

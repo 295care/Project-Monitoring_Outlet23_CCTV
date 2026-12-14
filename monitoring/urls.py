@@ -23,6 +23,7 @@ urlpatterns = [
     path("sites/<int:pk>/tutup/", views.site_close, name="site_close"),
     path("sites/<int:pk>/pulihkan/", views.site_restore, name="site_restore"),
     path("sites/<int:pk>/hapus/", views.site_delete, name="site_delete"),
+    path("laporan/", views.reports_page, name="reports"),
     path("pengaturan/", views.settings_reasons, name="settings_reasons"),
     path("pengaturan/pengguna/", views.settings_users, name="settings_users"),
 ]

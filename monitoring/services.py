@@ -5,7 +5,7 @@ from collections import Counter
 from django.conf import settings
 from django.utils import timezone
 
-from . import autofill, channels, quality
+from . import autofill, channels, install, quality
 from . import status as st
 from .models import AuditLog, CameraFill, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 
@@ -97,6 +97,33 @@ def reason_options():
     ]
 
 
+def site_status(site, s, note, today):
+    """Status tampil satu site: (status, keterangan, sejak).
+
+    s = SiteStatus mentah dari Prometheus. Urutan: Nonaktif, tanda manual Belum terpasang,
+    Offline diketahui (catatan alasan), lalu Belum terpasang / Perlu dicek otomatis.
+    """
+    if not site.is_active:
+        return st.INACTIVE, site.inactive_reason or "Dinonaktifkan admin", None
+    status, reason = s.status, s.reason
+    setup = install.classify(site, status)
+    if setup and site.install_state == Site.INSTALL_NOT:
+        return setup[0], setup[1], None
+    if status == st.OFFLINE and note and note.reason.excluded and not note.is_expired(today):
+        return st.KNOWN, reason, s.since
+    if setup:
+        return setup[0], setup[1], None
+    return status, reason, s.since if status == st.OFFLINE else None
+
+
+def seen_online(sites, snap, now):
+    """Isi "pertama terlihat online" dari snapshot (dan hapus tanda Belum terpasang)."""
+    if not snap.reachable:
+        return
+    seen = {pk: (x.probed_at or now) for pk, x in snap.statuses.items() if x.status == st.ONLINE}
+    install.mark_online(sites, seen, now)
+
+
 def dashboard_payload(now=None, user=None):
     from .roles import is_operator
 
@@ -110,6 +137,7 @@ def dashboard_payload(now=None, user=None):
         .select_related("reason", "created_by")
     }
     auto_closed = close_recovered_notes(snap, open_notes, now)
+    seen_online(sites, snap, now)
     issues = quality.check_sites(sites, snap, open_notes, today)
     incomplete = set(autofill.incomplete_sites(Site.objects.filter(pk__in=[s.pk for s in sites])).values_list("pk", flat=True))
     fills = {f.site_id: f for f in CameraFill.objects.filter(site_id__in=incomplete)}
@@ -118,13 +146,9 @@ def dashboard_payload(now=None, user=None):
     counts = Counter()
     for site in sites:
         s = snap.statuses.get(site.pk) or st.SiteStatus(st.UNKNOWN, "Belum ada data pengecekan")
-        status = s.status if site.is_active else st.INACTIVE
         note = open_notes.get(site.pk)
-        if status == st.OFFLINE and note and note.reason.excluded and not note.is_expired(today):
-            status = st.KNOWN
+        status, reason, since = site_status(site, s, note, today)
         counts[status] += 1
-        reason = s.reason if site.is_active else (site.inactive_reason or "Dinonaktifkan admin")
-        since = s.since if status in (st.OFFLINE, st.KNOWN) else None
         rows.append({
             "pk": site.pk,
             "site_id": site.site_id,
@@ -137,7 +161,7 @@ def dashboard_payload(now=None, user=None):
             "target": site.target,
             "status": status,
             "reason": reason,
-            "note": note_dict(note, today) if note and status in (st.OFFLINE, st.KNOWN) else None,
+            "note": note_dict(note, today) if note and status in (st.OFFLINE, st.KNOWN, install.NEEDS_CHECK) else None,
             "since": since.isoformat() if since else None,
             "since_label": day_or_clock(since, now),
             "duration_min": minutes_between(since, now),
@@ -151,7 +175,8 @@ def dashboard_payload(now=None, user=None):
                      if status == st.ONLINE and site.pk in incomplete else None),
         })
 
-    active_total = sum(counts[k] for k in (st.ONLINE, st.OFFLINE, st.KNOWN, st.UNKNOWN))
+    # Belum terpasang tidak ikut total (seperti Nonaktif); Perlu dicek ikut, tetapi bukan gangguan.
+    active_total = sum(counts[k] for k in (st.ONLINE, st.OFFLINE, st.KNOWN, st.UNKNOWN, install.NEEDS_CHECK))
     pct = round(counts[st.ONLINE] * 100 / active_total, 1) if active_total else 0.0
 
     by_pk = {s.pk: s for s in sites}
@@ -200,6 +225,7 @@ def dashboard_payload(now=None, user=None):
         "counts": {
             "online": counts[st.ONLINE], "offline": counts[st.OFFLINE], "known": counts[st.KNOWN],
             "unknown": counts[st.UNKNOWN], "inactive": counts[st.INACTIVE],
+            "not_installed": counts[install.NOT_INSTALLED], "needs_check": counts[install.NEEDS_CHECK],
             "total": active_total, "online_pct": pct,
             "check": len(issues), "check_red": sum(1 for lst in issues.values() if quality.top_level(lst) == quality.RED),
         },

@@ -98,6 +98,6 @@ class ReportTests(TestCase):
 
     def test_archived_sites_left_out_of_nvr_list(self):
         Site.objects.filter(router_number=3).update(closed_on=date(2026, 1, 1))
-        ids = [r["router"] for r in reports.nvr_rows()]
+        ids = [r["router"] for r in reports.nvr_rows()[1]]
         self.assertNotIn(3, ids)
         self.assertIn(1, ids)

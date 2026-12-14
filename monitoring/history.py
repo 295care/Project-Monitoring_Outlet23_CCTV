@@ -146,6 +146,15 @@ def record_offline(source=None, now=None, days=None):
             c, k = _apply_site(site, down_runs(pts, step), pts, start, first_window)
             created += c
             closed += k
+        # Site yang terlihat online: bukan "belum terpasang" lagi.
+        from .install import mark_online
+
+        seen = {}
+        for pk, pts in points.items():
+            up = next((ts for ts, v in pts if v), None)
+            if up is not None:
+                seen[pk] = up
+        mark_online(sites, seen, now)
         run = RecorderRun.objects.create(at=now, source=source.name, window_start=start,
                                          created=created, closed=closed)
         # Simpan jejak secukupnya.

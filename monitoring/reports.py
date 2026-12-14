@@ -24,6 +24,7 @@ from reportlab.platypus import (
 )
 
 from .history import MONTHS_LONG, events_in, fmt_duration, overlap
+from .install import NEEDS_CHECK, NOT_INSTALLED, never_online_sites
 from .models import ChannelPoll, Maintenance, NvrRecord, OfflineNote, Site
 
 TITLE = "CMS Outlet 23"
@@ -183,8 +184,13 @@ def _event_reason(ev, notes, maint_by_event):
 def offline_report_data(period, now=None):
     now = now or timezone.now()
     lo, hi = period.bounds()
-    events = sorted(events_in(lo, hi), key=lambda e: (e.started_at, e.site.router_number))
     sites = list(Site.objects.filter(closed_on__isnull=True, is_active=True))
+    # Site yang belum pernah online sejak dipantau (belum terpasang / perlu dicek) bukan gangguan.
+    setup = list(never_online_sites().order_by("router_number"))
+    skip = {x.pk for x in setup}
+    sites = [x for x in sites if x.pk not in skip]
+    events = sorted((e for e in events_in(lo, hi) if e.site_id not in skip),
+                    key=lambda e: (e.started_at, e.site.router_number))
     stats = {s.pk: SiteStat(s) for s in sites}
     for e in events:
         st = stats.setdefault(e.site_id, SiteStat(e.site))
@@ -225,6 +231,7 @@ def offline_report_data(period, now=None):
         "top": sorted((st for st in stats.values() if st.count),
                       key=lambda st: (-st.downtime, -st.count))[:10],
         "partial": now < hi,
+        "setup": setup,
     }
 
 
@@ -252,7 +259,8 @@ def offline_report_pdf(period, generated_by, now=None):
         ], width),
         Spacer(1, 4),
         P("Ketersediaan = persentase waktu NVR bisa dijangkau selama periode. Kedipan satu kali cek tidak dihitung "
-          "sebagai kejadian. Site nonaktif dan site arsip tidak dihitung.", "note"),
+          "sebagai kejadian. Site nonaktif, site arsip, dan site yang belum pernah online sejak dipantau "
+          "(belum terpasang / perlu dicek) tidak dihitung.", "note"),
     ]
 
     # 10 site paling bermasalah
@@ -295,6 +303,18 @@ def offline_report_pdf(period, generated_by, now=None):
         story.append(Spacer(1, 3))
         story.append(P("Tanda < pada Mulai offline: gangguan sudah berlangsung sebelum data tertua yang tersimpan.",
                        "note"))
+    if data["setup"]:
+        story.append(P(f"Belum pernah online sejak dipantau ({len(data['setup'])}), tidak dihitung", "h2"))
+        rows = [["Site", "SN NVR", "Keterangan"]]
+        for x in data["setup"]:
+            if x.install_state == Site.INSTALL_NOT:
+                why = "Belum terpasang (ditandai Admin)"
+            elif not x.nvr_sn:
+                why = "Belum terpasang: belum pernah online dan SN kosong"
+            else:
+                why = "Perlu dicek: SN sudah ada tetapi belum pernah online"
+            rows.append([P(_site_label(x)), x.nvr_sn or "belum diisi", P(why)])
+        story.append(_table(rows, [70 * mm, 35 * mm, width - 105 * mm]))
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
 
@@ -304,8 +324,48 @@ def offline_report_pdf(period, generated_by, now=None):
 # ---------------------------------------------------------------------------
 
 
-def nvr_rows():
+STATUS_TEXT = {
+    "online": "Online", "offline": "Offline", "known": "Offline diketahui", "unknown": "Belum terverifikasi",
+    NOT_INSTALLED: "Belum terpasang", NEEDS_CHECK: "Perlu dicek", "inactive": "Nonaktif",
+}
+
+
+def live_statuses(sites, now=None):
+    """Status saat laporan dibuat, sama dengan dashboard. Mengembalikan (snapshot, {pk: dict})."""
+    from . import services
+    from . import status as st
+
+    now = now or timezone.now()
+    today = timezone.localdate(now)
+    snap = st.get_snapshot(services.monitored_sites())
+    services.seen_online(sites, snap, now)
+    notes = {n.site_id: n for n in OfflineNote.objects.filter(closed_at__isnull=True, site__in=sites)
+             .select_related("reason")}
+    out = {}
+    for site in sites:
+        raw = snap.statuses.get(site.pk) or st.SiteStatus(st.UNKNOWN, "Belum ada data pengecekan")
+        note = notes.get(site.pk)
+        code, reason, since = services.site_status(site, raw, note, today)
+        text = STATUS_TEXT.get(code, code)
+        if code in ("offline", "known"):
+            text += f" {fmt_duration(now - since)}" if since else " (sejak sebelum data tersimpan)"
+            if code == "known" and note:
+                text += f" · {note.reason.label}" + (f": {note.note}" if note.note else "")
+        elif code == NEEDS_CHECK:
+            text += ": SN ada, belum pernah online"
+        elif code == NOT_INSTALLED:
+            text += " (ditandai Admin)" if site.install_state == Site.INSTALL_NOT else ""
+        elif code == "inactive":
+            text += f": {site.inactive_reason}" if site.inactive_reason else ""
+        elif code == "unknown":
+            text += f": {reason}" if reason else ""
+        out[site.pk] = {"code": code, "text": text}
+    return snap, out
+
+
+def nvr_rows(now=None):
     sites = list(Site.objects.filter(closed_on__isnull=True).order_by("router_number"))
+    snap, live = live_statuses(sites, now)
     polls = {p.site_id: p for p in ChannelPoll.objects.filter(site__in=sites)}
     installed = {}
     for r in NvrRecord.objects.filter(site__in=sites, removed_at__isnull=True).order_by("installed_at"):
@@ -319,62 +379,101 @@ def nvr_rows():
             "sn": s.nvr_sn, "model": (poll.nvr_model if poll else "") or "",
             "capacity": s.channel_capacity, "cameras": s.camera_count, "left": s.channels_left,
             "address": s.probe_target or s.target, "local": s.target,
-            "installed": rec.installed_at if rec else None,
+            "installed": rec.installed_at if rec and live[s.pk]["code"] != NOT_INSTALLED else None,
             "updated": s.updated_at, "active": s.is_active,
-            "status": "Aktif" if s.is_active else f"Nonaktif: {s.inactive_reason}",
+            "state": live[s.pk]["code"], "status": live[s.pk]["text"],
         })
-    return out
+    return snap, out
 
 
-def nvr_list_pdf(generated_by):
-    rows_data = nvr_rows()
+STATUS_COLOR = {
+    "online": GREEN, "offline": RED, "known": colors.HexColor("#3b4380"), "unknown": AMBER,
+    NEEDS_CHECK: AMBER, NOT_INSTALLED: MUTED, "inactive": MUTED,
+}
+
+
+def nvr_list_pdf(generated_by, now=None):
+    now = now or timezone.now()
+    snap, rows_data = nvr_rows(now)
     buf = io.BytesIO()
     pagesize = landscape(A4)
-    doc, footer = _doc(buf, pagesize, "Daftar NVR Terpasang", generated_by)
+    title = "Daftar NVR dan Status"
+    doc, footer = _doc(buf, pagesize, title, generated_by)
     width = pagesize[0] - doc.leftMargin - doc.rightMargin
-    active = [r for r in rows_data if r["active"]]
-    no_sn = [r for r in active if not r["sn"]]
-    full = [r for r in active if r["site"].is_near_full]
-    cams = sum(r["cameras"] or 0 for r in active)
+    by = {}
+    for r in rows_data:
+        by.setdefault(r["state"], []).append(r)
+    n = lambda k: len(by.get(k, []))  # noqa: E731
+    installed = [r for r in rows_data if r["active"] and r["state"] != NOT_INSTALLED]
+    no_sn = [r for r in installed if not r["sn"]]
+    full = [r for r in installed if r["site"].is_near_full]
+    cams = sum(r["cameras"] or 0 for r in installed)
+    if snap.reachable and snap.checked_at:
+        checked = f"status dicek {_local(snap.checked_at, '%H.%M')} WIB"
+    elif snap.reachable:
+        checked = f"status per {_local(now, '%H.%M')} WIB"
+    else:
+        checked = "status TIDAK bisa dicek (server pemantau tidak bisa dihubungi)"
     story = [
-        P("Daftar NVR Terpasang", "title"),
-        P(f"{TITLE} · per {long_date(timezone.localdate())} · site arsip (tutup permanen) tidak ikut", "sub"),
+        P(title, "title"),
+        P(f"{TITLE} · per {long_date(timezone.localdate(now))}, {checked} · site arsip (tutup permanen) tidak ikut",
+          "sub"),
         Spacer(1, 8),
         _kpis([
-            (len(active), "Site aktif", None),
-            (len(active) - len(no_sn), "NVR dengan SN", GREEN),
-            (len(no_sn), "SN belum diisi", AMBER if no_sn else GREEN),
+            (len(rows_data), "Total site", None),
+            (n("online"), "Online", GREEN),
+            (n("offline"), "Offline (gangguan)", RED if n("offline") else GREEN),
+            (n("known"), "Offline diketahui", None),
+            (n(NEEDS_CHECK), "Perlu dicek", AMBER if n(NEEDS_CHECK) else None),
+            (n(NOT_INSTALLED), "Belum terpasang", MUTED if n(NOT_INSTALLED) else None),
+        ], width),
+        Spacer(1, 4),
+        _kpis([
+            (len(installed) - len(no_sn), "NVR dengan SN", GREEN),
+            (len(no_sn), "SN belum diisi (terpasang)", AMBER if no_sn else GREEN),
             (cams, "Total kamera", None),
             (len(full), "Kanal hampir penuh", AMBER if full else GREEN),
+            (n("unknown"), "Belum terverifikasi", AMBER if n("unknown") else None),
+            (n("inactive"), "Nonaktif", None),
         ], width),
         Spacer(1, 10),
     ]
     head = ["Router", "ID site", "Outlet", "SN NVR", "Model", "Kanal", "Kamera", "Sisa",
-            "Alamat publik", "IP lokal", "Dipasang", "Diperbarui", "Status"]
+            "Alamat publik", "IP lokal", "Dipasang", "Diperbarui", "Status saat dicek"]
     rows = [head]
     extra = [("ALIGN", (5, 0), (7, -1), "RIGHT"), ("FONT", (0, 1), (-1, -1), "Helvetica", 7.5)]
     small = ParagraphStyle("small", parent=S["cell"], fontSize=7.5, leading=9)
     for i, r in enumerate(rows_data, 1):
+        color = STATUS_COLOR.get(r["state"], INK)
+        status = Paragraph(f'<font color="{color.hexval()}"><b>{_esc(r["status"])}</b></font>', small)
         rows.append([
             str(r["router"]), r["site_id"], Paragraph(_esc(r["name"]), small),
             r["sn"] or "belum diisi", Paragraph(_esc(r["model"] or "—"), small),
             str(r["capacity"] or "—"), str(r["cameras"] if r["cameras"] is not None else "—"),
             str(r["left"] if r["left"] is not None else "—"),
-            r["address"], r["local"], _local(r["installed"], "%d/%m/%Y"), _local(r["updated"], "%d/%m/%Y"),
-            Paragraph(_esc(r["status"]), small),
+            r["address"], r["local"],
+            _local(r["installed"], "%d/%m/%Y") if r["installed"] else ("belum" if r["state"] == NOT_INSTALLED else "—"),
+            _local(r["updated"], "%d/%m/%Y"),
+            status,
         ])
         if not r["sn"]:
             extra.append(("TEXTCOLOR", (3, i), (3, i), AMBER))
         if r["site"].is_near_full:
             extra += [("BACKGROUND", (7, i), (7, i), AMBER_BG), ("TEXTCOLOR", (7, i), (7, i), AMBER)]
-        if not r["active"]:
+        if r["state"] in ("offline",):
+            extra.append(("BACKGROUND", (-1, i), (-1, i), RED_BG))
+        if r["state"] in ("inactive", NOT_INSTALLED):
             extra.append(("TEXTCOLOR", (0, i), (-2, i), MUTED))
-    widths = [13, 17, 30, 27, 28, 11, 13, 10, 33, 30, 18, 18, 0]
+    widths = [12, 16, 30, 23, 27, 10, 12, 9, 31, 28, 16, 16, 0]
     widths = [w * mm for w in widths]
     widths[-1] = width - sum(widths)
     story.append(_table(rows, widths, extra=extra))
     story.append(Spacer(1, 4))
     story.append(KeepTogether([P(
+        "Status saat dicek: Online = web NVR merespons. Offline = pernah online lalu tidak merespons, dengan lama "
+        "gangguannya. Offline diketahui = offline dengan alasan tercatat. Perlu dicek = belum pernah online sejak "
+        "dipantau padahal SN sudah ada. Belum terpasang = belum pernah online sejak dipantau dan SN kosong, atau "
+        "ditandai Admin. Belum terverifikasi = belum ada hasil pengecekan yang baru. "
         "Model NVR terbaca otomatis dari NVR yang ikut pantau kamera per kanal; kosong (—) jika belum. "
         "Sisa kanal kuning = hampir penuh. Dipasang = tanggal NVR saat ini tercatat di riwayat.", "note")]))
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
@@ -384,8 +483,9 @@ def nvr_list_pdf(generated_by):
 def write_nvr_csv(response):
     w = csv.writer(response)
     w.writerow(["Router", "ID site", "Outlet", "SN NVR", "Model", "Kapasitas kanal", "Jumlah kamera", "Sisa kanal",
-                "Alamat publik", "IP lokal", "Dipasang", "Diperbarui", "Status"])
-    for r in nvr_rows():
+                "Alamat publik", "IP lokal", "Dipasang", "Diperbarui", "Status saat dicek"])
+    _, rows = nvr_rows()
+    for r in rows:
         w.writerow([r["router"], r["site_id"], r["name"], r["sn"], r["model"], r["capacity"] or "",
                     "" if r["cameras"] is None else r["cameras"], "" if r["left"] is None else r["left"],
                     r["address"], r["local"], _local(r["installed"], "%Y-%m-%d %H:%M") if r["installed"] else "",

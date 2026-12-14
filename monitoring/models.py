@@ -70,6 +70,20 @@ class Site(models.Model):
         help_text="Matikan untuk site seperti unit hilang. Site nonaktif tidak dihitung Offline.",
     )
     inactive_reason = models.CharField("Alasan nonaktif", max_length=120, blank=True)
+    # Membedakan "offline" (pernah online lalu mati) dengan "belum terpasang".
+    INSTALL_AUTO, INSTALL_NOT, INSTALL_YES = "", "belum", "terpasang"
+    INSTALL_CHOICES = [
+        (INSTALL_AUTO, "Otomatis dari riwayat online"),
+        (INSTALL_NOT, "Belum terpasang"),
+        (INSTALL_YES, "Sudah terpasang"),
+    ]
+    install_state = models.CharField(
+        "Status pemasangan", max_length=10, choices=INSTALL_CHOICES, default=INSTALL_AUTO, blank=True,
+        help_text="Otomatis: site yang belum pernah online sejak dipantau dan SN-nya kosong dianggap Belum "
+                  "terpasang. Pilih Belum terpasang untuk outlet yang memang belum dipasang walau SN sudah "
+                  "diisi; tanda ini hilang sendiri saat NVR online pertama kali.",
+    )
+    first_online_at = models.DateTimeField("Pertama terlihat online", null=True, blank=True)
     notes = models.CharField("Keterangan", max_length=200, blank=True)
     channel_check = models.BooleanField(
         "Pantau kamera per kanal", default=False,

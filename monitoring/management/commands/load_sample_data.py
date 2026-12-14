@@ -87,6 +87,8 @@ class Command(BaseCommand):
                                        done_at=now - timedelta(days=(n * 3) % 20, hours=n % 7 + 1))
         # Anggap site contoh sudah lama terdaftar supaya tidak tampil sebagai site baru.
         Site.objects.update(created_at=timezone.now() - timedelta(days=30))
+        # Site contoh sudah pernah online, kecuali site baru (router 157+) yang tampil Belum terpasang.
+        Site.objects.filter(router_number__lt=157).update(first_online_at=timezone.now() - timedelta(days=30))
         self.stdout.write(self.style.SUCCESS(f"{len(NAMES)} site contoh dibuat."))
 
         if opts["demo_users"]:

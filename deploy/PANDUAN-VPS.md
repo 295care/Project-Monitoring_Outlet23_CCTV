@@ -149,6 +149,7 @@ Data asli dan Prometheus disambungkan di tahap berikutnya.
 | Restart aplikasi | `systemctl restart outlet23` |
 | Perintah Django lain | `outlet23-manage <perintah>` (mis. `outlet23-manage cek_prometheus`) |
 | Ubah pengaturan | `nano /etc/outlet23/outlet23.env` lalu `systemctl restart outlet23` |
+| Tolak bot yang membuka IP server langsung | `outlet23-nginx-default` (otomatis ikut `outlet23-update`; hanya dipasang jika dashboard memakai domain dan belum ada `default_server` lain) |
 
 ## Ganti domain atau subdomain (misalnya ada revisi nama)
 
@@ -173,6 +174,7 @@ Subdomain bisa diganti kapan saja. Data, akun, dan SECRET_KEY tidak berubah.
 | Peringatan "Domain mengarah ke ... bukan ke IP VPS" | DNS belum menyebar atau A record salah | Cek A record, tunggu, jalankan ulang skrip |
 | Browser tidak bisa membuka sama sekali | Firewall Hostinger di hPanel menutup port | hPanel → VPS → Firewall: izinkan port 22, 80, 443 (atau nonaktifkan aturan yang menutup) |
 | `Bad Request (400)` | Alamat yang dibuka tidak ada di `DJANGO_ALLOWED_HOSTS` | Jalankan ulang skrip dengan domain yang benar |
+| `Invalid HTTP_HOST header: '<IP server>'` di log | Bot membuka IP server langsung | `outlet23-nginx-default` memutus akses lewat IP (domain dashboard tetap jalan) |
 | `502 Bad Gateway` | Layanan `outlet23` mati | `journalctl -u outlet23 -n 50 --no-pager`, kirim isinya ke Claude |
 | Tidak bisa login lewat `http://IP` | Cookie aman butuh HTTPS | Skrip sudah mematikannya untuk mode IP; pastikan skrip dijalankan tanpa domain |
 

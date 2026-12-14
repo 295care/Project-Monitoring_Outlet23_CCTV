@@ -1,0 +1,38 @@
+#!/bin/sh
+# Pasang blok Nginx penolak host asing (deploy/nginx-00-tolak-default.conf).
+# Aman dijalankan berulang. Dilewati jika dashboard dibuka lewat IP (tanpa domain)
+# atau jika situs lain sudah memakai default_server. Jika `nginx -t` menolak,
+# blok dilepas lagi sehingga Nginx tetap seperti semula.
+set -e
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan sebagai root: sudo outlet23-nginx-default"; exit 1; }
+SRC=/srv/outlet23/deploy/nginx-00-tolak-default.conf
+AVAIL=/etc/nginx/sites-available/00-outlet23-tolak-default
+LINK=/etc/nginx/sites-enabled/00-outlet23-tolak-default
+SITE=/etc/nginx/sites-available/outlet23
+
+command -v nginx >/dev/null 2>&1 || { echo "Nginx: tidak terpasang, blok penolak dilewati."; exit 0; }
+if [ ! -f "$SITE" ] || grep -Eq '^[[:space:]]*server_name[[:space:]]+_;' "$SITE"; then
+    rm -f "$LINK"
+    echo "Nginx: dashboard tanpa domain (dibuka lewat IP), blok penolak tidak dipasang."
+    exit 0
+fi
+OTHER="$(grep -lsE '^[^#]*listen[^;]*default_server' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf 2>/dev/null | grep -vxF "$LINK" || true)"
+if [ -n "$OTHER" ]; then
+    echo "Nginx: default_server sudah dipakai di: $OTHER"
+    echo "       Blok penolak tidak dipasang supaya situs itu tidak terganggu."
+    exit 0
+fi
+if [ -L "$LINK" ] && cmp -s "$SRC" "$AVAIL"; then
+    echo "Nginx: blok penolak host asing sudah terpasang."
+    exit 0
+fi
+install -m 644 "$SRC" "$AVAIL"
+ln -sf "$AVAIL" "$LINK"
+if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx
+    echo "Nginx: blok penolak host asing terpasang (akses lewat IP langsung diputus)."
+else
+    rm -f "$LINK"
+    nginx -t || true
+    echo "Nginx: konfigurasi ditolak, blok penolak dilepas lagi. Nginx tetap seperti semula."
+fi

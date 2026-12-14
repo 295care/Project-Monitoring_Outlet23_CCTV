@@ -189,6 +189,9 @@ else
     fi
 fi
 
+install -m 755 "$APP_DIR/deploy/outlet23-nginx-default" /usr/local/bin/outlet23-nginx-default
+outlet23-nginx-default || true
+
 say "SELESAI"
 if [ -n "$DOMAIN" ]; then echo "Buka: https://$DOMAIN"; else echo "Buka: http://$SERVER_IP"; fi
 cat <<MSG

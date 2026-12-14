@@ -1,0 +1,62 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Laporan{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <div class="cap">Laporan · khusus Admin</div>
+    <h1>Laporan</h1>
+    <p class="sub">Unduh laporan offline dan daftar NVR sebagai PDF. Setiap unduhan dicatat di audit log.</p>
+  </div>
+</div>
+{% if error %}<ul class="msgs"><li class="error" role="alert">{{ error }}</li></ul>{% endif %}
+{% if recorder.stale %}<p class="small" style="color:var(--amber)">Perekam offline tidak berjalan sejak {% if recorder.last_ok %}{{ recorder.last_ok.at|date:"d/m/Y H:i" }}{% else %}awal{% endif %}. Laporan offline bisa belum lengkap.</p>{% endif %}
+<div class="cols">
+  <section>
+    <div class="card" style="gap:10px;flex:0 0 auto">
+      <h2 style="margin:0">Laporan offline NVR <span class="tiny muted">PDF</span></h2>
+      <p class="small muted" style="margin:0">Ringkasan (jumlah kejadian, total downtime, ketersediaan), 10 site dengan downtime terlama, site yang belum pulih, dan rincian tiap kejadian: mulai offline, pulih, durasi, keterangan.</p>
+      <form method="get" class="report-form" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <input type="hidden" name="unduh" value="offline">
+        <label class="small">Periode
+          <select name="p" class="f">
+            {% for k, label in kinds.items %}{% if k != "rentang" %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
+          </select>
+        </label>
+        <label class="small">Tanggal di dalam periode
+          <input type="date" name="d" value="{{ d }}" max="{{ today.isoformat }}" class="f">
+        </label>
+        <button class="btn primary" type="submit">Unduh PDF</button>
+      </form>
+      <form method="get" class="report-form" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <input type="hidden" name="unduh" value="offline"><input type="hidden" name="p" value="rentang">
+        <label class="small">Rentang dari
+          <input type="date" name="dari" value="{{ dari }}" max="{{ today.isoformat }}" class="f" required>
+        </label>
+        <label class="small">sampai
+          <input type="date" name="sampai" value="{{ sampai }}" class="f" required>
+        </label>
+        <button class="btn" type="submit">Unduh PDF rentang</button>
+      </form>
+      <p class="tiny muted" style="margin:0">Mingguan dihitung Senin sampai Minggu. Rentang paling panjang 366 hari.</p>
+    </div>
+    <div class="card" style="gap:10px;flex:0 0 auto">
+      <h2 style="margin:0">Daftar NVR terpasang <span class="tiny muted">PDF · CSV</span></h2>
+      <p class="small muted" style="margin:0">Semua site yang belum ditutup: SN, model, kanal, kamera, sisa kanal, alamat, tanggal dipasang dan diperbarui. CSV bisa dibuka di Excel.</p>
+      <div style="display:flex;gap:10px">
+        <a class="btn primary" href="?unduh=nvr">Unduh PDF</a>
+        <a class="btn" href="?unduh=nvr_csv">Unduh CSV</a>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="card" style="flex:0 0 auto">
+      <div class="lbl">UNDUHAN TERAKHIR</div>
+      {% for a in recent %}
+        <div class="small"><span class="m muted">{{ a.at|date:"d/m H:i" }}</span> {{ a.user.get_username|default:"—" }} · {{ a.summary }}</div>
+      {% empty %}
+        <div class="small muted">Belum ada.</div>
+      {% endfor %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

@@ -27,6 +27,7 @@
       {% if nav == "dashboard" %}<span aria-current="page">Dashboard</span>{% else %}<a href="{% url 'dashboard' %}">Dashboard</a>{% endif %}
       {% if user_is_operator %}{% if nav == "sites" %}<span aria-current="page">Kelola Site</span>{% else %}<a href="{% url 'site_list' %}">Kelola Site</a>{% endif %}{% endif %}
       {% if nav == "history" %}<span aria-current="page">History</span>{% else %}<a href="{% url 'history' %}">History</a>{% endif %}
+      {% if user_is_admin %}{% if nav == "reports" %}<span aria-current="page">Laporan</span>{% else %}<a href="{% url 'reports' %}">Laporan</a>{% endif %}{% endif %}
       {% if user_is_admin %}{% if nav == "settings" %}<span aria-current="page">Pengaturan</span>{% else %}<a href="{% url 'settings_reasons' %}">Pengaturan</a>{% endif %}{% endif %}
       <a href="{% url 'wall' %}">Mode layar TV</a>
     </nav>

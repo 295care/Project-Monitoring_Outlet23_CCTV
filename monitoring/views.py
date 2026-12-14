@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 from . import channels
 from . import history as hist
 from . import quality
+from . import reports
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
 from .forms import CloseSiteForm, MaintenanceForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
@@ -387,6 +388,80 @@ def history_site(request, pk):
         "current": current, "next_disabled": period.next.is_future(today),
         "maint_form": MaintenanceForm(site=site) if not site.is_archived else None,
     })
+
+
+# --- Laporan (khusus Admin) -----------------------------------------------------------
+
+REPORT_KINDS = {"hari": "Harian", "minggu": "Mingguan", "bulan": "Bulanan", "rentang": "Rentang tanggal"}
+REPORT_MAX_DAYS = 366
+
+
+def _date(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+def _report_period(params, today):
+    """ReportPeriod dari parameter form, atau (None, pesan galat)."""
+    kind = params.get("p", "bulan")
+    if kind == "rentang":
+        lo, hi = _date(params.get("dari")), _date(params.get("sampai"))
+        if not lo or not hi:
+            return None, "Isi tanggal awal dan akhir rentang."
+        if hi < lo:
+            return None, "Tanggal akhir tidak boleh sebelum tanggal awal."
+        if lo > today:
+            return None, "Tanggal awal tidak boleh di masa depan."
+        if (hi - lo).days + 1 > REPORT_MAX_DAYS:
+            return None, f"Rentang paling panjang {REPORT_MAX_DAYS} hari."
+        return reports.ReportPeriod(lo, hi + timedelta(days=1), "rentang"), None
+    p = hist.Period.parse(kind, params.get("d", ""), today)
+    if p.is_future(today):
+        return None, "Periode itu belum dimulai."
+    return reports.ReportPeriod(p.start, p.end, p.kind), None
+
+
+def _pdf_response(content, name):
+    resp = HttpResponse(content, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{name}"'
+    return resp
+
+
+@never_cache
+@admin_required
+def reports_page(request):
+    today = timezone.localdate()
+    who = request.user.get_username()
+    action = request.GET.get("unduh")
+    error = None
+    if action == "offline":
+        period, error = _report_period(request.GET, today)
+        if period:
+            record_audit(request.user, "export", None, f"Unduh laporan offline PDF ({period.label})",
+                         {"laporan": "offline", "dari": period.start.isoformat(),
+                          "sampai": (period.end - timedelta(days=1)).isoformat()})
+            return _pdf_response(reports.offline_report_pdf(period, who),
+                                 f"laporan-offline-{period.kind}-{period.start.isoformat()}.pdf")
+    elif action in ("nvr", "nvr_csv"):
+        fmt = "PDF" if action == "nvr" else "CSV"
+        record_audit(request.user, "export", None, f"Unduh daftar NVR {fmt}", {"laporan": "nvr", "format": fmt})
+        name = f"daftar-nvr-{today.isoformat()}"
+        if action == "nvr":
+            return _pdf_response(reports.nvr_list_pdf(who), name + ".pdf")
+        resp = _csv_response(name + ".csv")
+        reports.write_nvr_csv(resp)
+        return resp
+    first = today.replace(day=1)
+    return render(request, "monitoring/reports.html", {
+        "nav": "reports", "kinds": REPORT_KINDS, "today": today, "error": error,
+        "kind": request.GET.get("p", "bulan") if error else "bulan",
+        "d": request.GET.get("d") or today.isoformat(),
+        "dari": request.GET.get("dari") or first.isoformat(), "sampai": request.GET.get("sampai") or today.isoformat(),
+        "recent": AuditLog.objects.filter(action="export").select_related("user")[:10],
+        "recorder": hist.recorder_state(timezone.now()),
+    }, status=400 if error else 200)
 
 
 @require_POST

@@ -58,10 +58,18 @@ class LiveTests(TestCase):
         self.client.force_login(vw)
         html = self.client.get(reverse("site_cameras", args=[self.site.pk])).content.decode()
         self.assertNotIn("data-live=", html)
+        self.assertNotIn('id="snap-grid-btn"', html)
+        self.assertNotIn('class="snap-live-btn"', html)
+        self.assertNotIn('class="snap-video"', html)
         self.site.live_port = 5601
         self.site.save()
         html = self.client.get(reverse("site_cameras", args=[self.site.pk])).content.decode()
         self.assertIn(f'data-live="s{self.site.pk}c1"', html)
+        self.assertIn('data-live-mode="video"', html)
+        self.assertIn('id="snap-grid-btn"', html)
+        self.assertIn('id="snap-grid-state"', html)
+        self.assertIn('class="snap-live-btn"', html)
+        self.assertIn('class="snap-video"', html)
         self.assertIn("live.js", html)
 
 
@@ -95,6 +103,10 @@ class WebLiveTests(TestCase):
         self.client.force_login(vw)
         html = self.client.get(reverse("site_cameras", args=[self.site.pk])).content.decode()
         self.assertIn('data-live-mode="web"', html)
+        self.assertIn('id="snap-grid-btn"', html)
+        self.assertIn('id="snap-grid-state"', html)
+        self.assertIn('class="snap-live-btn"', html)
+        self.assertIn('class="snap-video"', html)
         cache.clear()
         jpeg = b"\xff\xd8live"
         with mock.patch.object(cache, "set", wraps=cache.set) as cset:

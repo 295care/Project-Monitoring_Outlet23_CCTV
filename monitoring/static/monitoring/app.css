@@ -573,3 +573,16 @@ dialog.lightbox.closing::backdrop { animation: lb-fade .17s ease-in reverse forw
 @keyframes lb-from-left { from { opacity: .6; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { dialog.lightbox[open], dialog.lightbox.closing, .lb-stage img { animation: none !important; } }
 .lb-stage img[hidden], .lb-stage video[hidden] { display: none; }
+
+/* Live view ukuran kecil langsung di thumbnail grid */
+.snap-grid-live { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#snap-grid-state { white-space: nowrap; }
+#snap-grid-state.running { color: #6fdc9f; }
+.snap.is-live { border-color: #2fa36b; box-shadow: 0 0 0 1px rgba(61,220,132,.35); }
+.snap-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; z-index: 2; background: #000; }
+.snap-video[hidden], .snap-live-badge[hidden] { display: none; }
+.snap-live-badge { position: absolute; top: 6px; left: 6px; z-index: 4; padding: 2px 6px; border-radius: 4px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 600; line-height: 1.25; background: rgba(5, 8, 12, .78); color: #6fdc9f; border: 1px solid rgba(61,220,132,.35); pointer-events: none; }
+.snap-live-btn { position: absolute; top: 6px; right: 6px; z-index: 5; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255,255,255,.22); background: rgba(5, 8, 12, .75); color: #fff; font-size: 11px; line-height: 1; display: grid; place-items: center; padding: 0; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+.snap-live-btn:hover { background: #1d6b45; border-color: #3ddc84; }
+.snap-live-btn:focus-visible { background: #1d6b45; border-color: #3ddc84; outline: 2px solid var(--link); outline-offset: 2px; }
+.snap.is-live .snap-live-btn { background: rgba(29, 107, 69, .92); border-color: #3ddc84; }

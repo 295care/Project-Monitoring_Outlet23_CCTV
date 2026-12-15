@@ -144,6 +144,9 @@ Data asli dan Prometheus disambungkan di tahap berikutnya.
 | Perlu apa | Perintah |
 |---|---|
 | Ambil update terbaru dari GitHub | `outlet23-update` |
+| Uji jalur & codec RTSP outlet | `sudo outlet23-live --uji-rtsp 61` (atau `61:5601`) |
+| Aktifkan / nonaktifkan live RTSP | `sudo outlet23-live 61:5601` (atau `61:rtsp`) / `sudo outlet23-live --nonaktifkan 61` |
+| Cek / log layanan relay video | `systemctl status outlet23-live` / `journalctl -u outlet23-live -n 50 --no-pager` |
 | Atur / uji notifikasi Telegram kamera mati | `sudo outlet23-telegram` / `sudo outlet23-telegram --uji` |
 | Cek layanan jalan atau tidak | `systemctl status outlet23` |
 | Lihat log aplikasi | `journalctl -u outlet23 -n 100 --no-pager` |
@@ -172,6 +175,53 @@ Kirim uji lagi: `sudo outlet23-telegram --uji`. Matikan: `sudo outlet23-telegram
 Ubah batas menit: tambahkan `CAMERA_ALERT_MINUTES=15` di `/etc/outlet23/outlet23.env`, lalu `systemctl restart outlet23`.
 
 Jika bot dijadikan admin grup atau grup berubah menjadi supergroup, ID grup bisa berubah. Jalankan `sudo outlet23-telegram` lagi.
+
+## Live view video RTSP (`go2rtc`)
+
+Mode video langsung memakai stream RTSP sub-stream (`/Streaming/Channels/<kanal>02`) lewat relay `go2rtc` yang hanya mendengar di `127.0.0.1:1984` dan dilindungi `auth_request` Django pada `/live/ws`.
+
+### Prasyarat di router outlet & NVR
+
+1. Buka port forward DST-NAT TCP pada router publik menuju IP NVR port `554` dengan rumus port standar **`5540 + nomor_router`** (contoh: R61 → `5601`, R102 → `5642`, R149 → `5689`).
+2. Batasi `src-address` hanya dari IP publik VPS CMS agar port RTSP NVR tidak terbuka ke publik umum.
+3. Pastikan sub-stream NVR diset ke **H.264** (`Smart Codec` / `H.264+` nonaktif) supaya semua browser memutar video MSE dengan lancar.
+
+### Langkah aktivasi di VPS
+
+Skrip `outlet23-live` mengurus seluruh pemasangan dan konfigurasi di VPS secara otomatis — **tidak perlu** migrasi database tambahan, mengubah `.env`, membuka port firewall UFW baru (karena `go2rtc` lokal `127.0.0.1`), maupun mengedit file Nginx secara manual:
+
+```bash
+# 1. Perbarui kode & helper terbaru dari GitHub
+sudo outlet23-update
+
+# 2. (Opsional, disarankan) Uji konektivitas TCP & codec sub-stream langsung dari VPS
+sudo outlet23-live --uji-rtsp 61
+
+# 3. Aktifkan relay go2rtc & nginx snippet (/live/ws)
+sudo outlet23-live 61:5601          # atau: sudo outlet23-live 61:rtsp
+```
+
+Yang dikerjakan otomatis oleh `sudo outlet23-live 61:5601`:
+* Mengunduh binary `go2rtc` (`v1.9.9`) ke `/usr/local/bin/go2rtc` jika belum ada.
+* Menulis `/etc/outlet23/go2rtc.yaml` (`chmod 640 root:outlet23`) dengan kredensial `/etc/outlet23/nvr-monitor.env`.
+* Memasang dan menjalankan unit systemd `outlet23-live.service`.
+* Memasang `/etc/nginx/snippets/outlet23-live.conf` dan me-reload Nginx.
+
+Verifikasi layanan setelah aktif:
+
+```bash
+systemctl status outlet23-live --no-pager
+journalctl -u outlet23-live -n 30 --no-pager
+```
+
+Buka dashboard CMS, tekan `Ctrl + Shift + R` untuk memuat ulang aset statis terbaru, lalu uji tombol **`▶ Live Grid`** pada detail outlet terkait.
+
+### Rollback cepat di VPS
+
+```bash
+sudo outlet23-live --nonaktifkan 61   # matikan mode live pada satu outlet saja
+sudo outlet23-live --hapus            # hentikan layanan outlet23-live & hapus snippet Nginx
+```
 
 ## Ganti domain atau subdomain (misalnya ada revisi nama)
 

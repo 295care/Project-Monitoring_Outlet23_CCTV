@@ -2,7 +2,9 @@
 # Uji coba live view: pasang relay video (go2rtc) di server dan atur outlet uji coba.
 #
 #   sudo outlet23-live --uji 61 102 149             # cek dukungan video lewat port web (baca-saja)
+#   sudo outlet23-live --uji-rtsp 61 102 149        # uji TCP port 5540+R & codec ffprobe sub-stream (baca-saja)
 #   sudo outlet23-live 61:5601 102:5642 149:5689   # aktifkan video asli (router:port RTSP publik)
+#   sudo outlet23-live 61:rtsp 102:rtsp 149:rtsp    # sama, pakai rumus port 5540 + nomor router
 #
 # Video lewat port iVMS (8000 + router) dengan SDK resmi Hikvision:
 #   sudo outlet23-live --pasang-sdk "<link unduhan SDK Linux 64-bit dari situs Hikvision, .rar atau .zip>"
@@ -51,6 +53,71 @@ fi
 [ -f "$MON" ] || die "Akun monitor NVR belum diatur. Jalankan dulu: sudo outlet23-nvr-monitor"
 
 if [ "${1:-}" = "--uji" ]; then shift; manage --uji "$@"; exit 0; fi
+
+if [ "${1:-}" = "--uji-rtsp" ]; then
+    shift
+    [ $# -gt 0 ] || die "Contoh: sudo outlet23-live --uji-rtsp 61  (atau 61:5601)"
+    for ITEM in "$@"; do
+        case "$ITEM" in
+            *:*) R="${ITEM%%:*}"; P="${ITEM#*:}" ;;
+            *)   R="$ITEM"; P=$((5540 + R)) ;;
+        esac
+        case "$R" in ''|*[!0-9]*) die "Nomor router tidak valid: $R" ;; esac
+        case "$P" in ''|*[!0-9]*) die "Port RTSP tidak valid: $P" ;; esac
+        [ "$P" -ge 1 ] && [ "$P" -le 65535 ] || die "Port RTSP di luar rentang: $P"
+        HOSTP="$(manage --alamat "$R")" || continue
+        H="${HOSTP%%:*}"
+        if ! timeout 5 bash -c "</dev/tcp/$H/$P" 2>/dev/null; then
+            echo "R$R ($H:$P): TERTUTUP (cek port forward TCP $P -> NVR:554 & allow IP VPS di router)"
+            continue
+        fi
+        echo "R$R ($H:$P): TCP TERBUKA"
+        if ! command -v ffprobe >/dev/null 2>&1; then
+            echo "  (ffprobe belum terpasang; pasang dengan: sudo apt-get install -y ffmpeg)"
+            continue
+        fi
+        CHS="$(manage --kanal "$R" 2>/dev/null || true)"
+        [ -n "$CHS" ] || CHS="1 2 3 4"
+        runuser -u outlet23 -- env -i PATH=/usr/bin:/bin /bin/sh -c '
+            set -a; . /etc/outlet23/nvr-monitor.env; set +a
+            exec /usr/bin/python3 - "$@" <<'\''PY'\''
+import os, subprocess, sys
+from urllib.parse import quote
+
+host, port, chs = sys.argv[1], sys.argv[2], sys.argv[3].split()
+user = os.environ.get("NVR_MONITOR_USER", "")
+pw = os.environ.get("NVR_MONITOR_PASSWORD", "")
+u_q, p_q = quote(user, safe=""), quote(pw, safe="")
+
+def redact(txt):
+    for s in (pw, p_q):
+        if s:
+            txt = txt.replace(s, "***")
+    return txt
+
+for ch in chs:
+    sub = f"{ch}02"
+    url = f"rtsp://{u_q}:{p_q}@{host}:{port}/Streaming/Channels/{sub}"
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-select_streams", "v:0",
+         "-show_entries", "stream=codec_name,width,height", "-of", "default=nw=1", url],
+        capture_output=True, text=True, timeout=15
+    )
+    if r.returncode != 0:
+        lines = (r.stderr or r.stdout or "").strip().splitlines()
+        msg = redact(lines[-1]) if lines else "gagal"
+        print(f"  kanal {ch} ({sub}): GAGAL ({msg})")
+        continue
+    kv = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    codec = kv.get("codec_name", "?")
+    res = f"{kv.get('width', '?')}x{kv.get('height', '?')}"
+    note = "" if codec == "h264" else " [peringatan: ubah sub-stream NVR ke H.264]"
+    print(f"  kanal {ch} ({sub}): {codec} {res}{note}")
+PY
+        ' uji "$H" "$P" "$CHS" || true
+    done
+    exit 0
+fi
 
 SDK=/opt/hcnetsdk/lib
 if [ "${1:-}" = "--pasang-sdk" ]; then

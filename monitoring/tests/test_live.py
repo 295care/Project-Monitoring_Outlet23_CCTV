@@ -180,3 +180,30 @@ class SdkModeTests(TestCase):
         self.assertEqual(mod.LoginInfo.wPort.offset, 130)
         self.assertEqual(mod.LoginInfo.cbLoginResult.offset, 264)
         self.assertEqual(mod.PreviewInfo.hPlayWnd.offset, 16)
+
+
+class RtspShortcutTests(TestCase):
+    def setUp(self):
+        self.site = Site.objects.create(site_id="S23-061", name="Teras Boyolali", router_number=61,
+                                        nvr_host="192.168.91.100", probe_target="157.15.139.5:3941",
+                                        channel_capacity=4, channel_check=True)
+
+    def test_rtsp_shortcut_uses_base_port_5540(self):
+        out = StringIO()
+        call_command("live_view", "--aktifkan", "61:rtsp", stdout=out)
+        self.site.refresh_from_db()
+        self.assertEqual((self.site.live_port, self.site.live_sdk), (5601, False))
+        self.assertIn("video RTSP, port 5601", out.getvalue())
+
+    def test_rtsp_explicit_override_and_kanal_output(self):
+        call_command("live_view", "--aktifkan", "61:rtsp:5699", stdout=StringIO())
+        self.site.refresh_from_db()
+        self.assertEqual((self.site.live_port, self.site.live_sdk), (5699, False))
+        out = StringIO()
+        call_command("live_view", "--kanal", "61", stdout=out)
+        self.assertEqual(out.getvalue().strip(), "1 2 3 4")
+
+    def test_invalid_rtsp_port_raises(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            call_command("live_view", "--aktifkan", "61:rtsp:70000")

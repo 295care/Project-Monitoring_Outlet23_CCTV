@@ -12,6 +12,7 @@
   <div class="wall-on">
     <div class="a m"><span id="n-online">–</span><span class="muted" style="font-size:22px">/<span id="n-total">–</span></span> <span style="font-size:20px;color:#c3cdd9"><span id="pct">–</span>% online</span></div>
     <div class="b m"><span id="n-unknown">–</span> belum terverifikasi · <span id="n-setup">–</span> belum terpasang/perlu dicek</div>
+    <div class="c m" id="cam-line" hidden><span id="n-cam">–</span> outlet kamera bermasalah</div>
   </div>
 </header>
 {% endblock %}
@@ -24,6 +25,13 @@
   <tbody id="rows"></tbody>
 </table>
 <div class="wall-calm" id="calm" hidden>Semua outlet merespons</div>
+<div id="cam-sec" hidden>
+  <div class="wall-sec">KAMERA BERMASALAH · NVR ONLINE</div>
+  <table class="w camw">
+    <thead><tr><th scope="col">OUTLET</th><th scope="col">ROUTER</th><th scope="col">KAMERA MATI</th><th scope="col">SEJAK</th><th scope="col">DURASI</th></tr></thead>
+    <tbody id="cam-rows"></tbody>
+  </table>
+</div>
 <footer class="m">
   <span id="fresh-text">Memuat data…</span>
   <span id="recovered-line"></span>

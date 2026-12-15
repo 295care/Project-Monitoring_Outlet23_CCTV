@@ -17,6 +17,7 @@
 </li></div>
 {% endif %}
 
+{% include "monitoring/_history_tabs.html" with tab="site" %}
 {% include "monitoring/_period_bar.html" %}
 
 <div class="cards">
@@ -55,7 +56,7 @@
       <table class="t">
         <thead><tr>
           <th scope="col">ID site</th><th scope="col">Outlet</th><th scope="col">Router</th><th scope="col">Offline</th>
-          <th scope="col">Total durasi</th><th scope="col">Maintenance</th><th scope="col">Terakhir offline</th>
+          <th scope="col">Total durasi</th><th scope="col" title="Jumlah kamera berbeda yang mati lebih dari {{ cam_minutes }} menit saat NVR online">Kamera mati</th><th scope="col">Maintenance</th><th scope="col">Terakhir offline</th>
         </tr></thead>
         <tbody>
         {% for r in rows %}
@@ -67,11 +68,12 @@
             <td class="m">{{ r.site.router_number }}</td>
             <td class="nowrap">{% if r.count %}<span class="hbar" style="width:{{ r.bar }}px"></span>{% endif %}<span class="m{% if r.count >= 5 %} crit{% elif not r.count %} faint{% endif %}">{{ r.count }}×</span></td>
             <td class="m small{% if not r.count and not r.duration %} faint{% endif %}">{{ r.duration_label }}</td>
+            <td class="m small">{% if r.cams %}<a class="cam-down" href="{% url 'history_site' r.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}#kamera">{{ r.cams }} kamera</a>{% else %}<span class="faint">0</span>{% endif %}</td>
             <td class="nowrap">{% if r.maint %}<span class="hbar mt" style="width:{{ r.mbar }}px"></span>{% endif %}<span class="m{% if not r.maint %} faint{% endif %}">{{ r.maint }}</span></td>
             <td class="small muted m">{{ r.last_offline|date:"j M H.i"|default:"—" }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" class="empty">Tidak ada site yang cocok.</td></tr>
+          <tr><td colspan="8" class="empty">Tidak ada site yang cocok.</td></tr>
         {% endfor %}
         </tbody>
       </table>

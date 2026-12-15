@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Atur notifikasi Telegram kamera mati ke grup tim CMS23, lalu kirim pesan uji.
+# Token bot diketik sendiri di sini, tidak tampil di layar, dan tidak masuk database.
+#
+#   sudo outlet23-telegram          # atur token bot dan ID grup, lalu uji
+#   sudo outlet23-telegram --uji    # kirim pesan uji lagi dengan pengaturan yang tersimpan
+#   sudo outlet23-telegram --hapus  # matikan notifikasi (hapus pengaturan)
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo outlet23-telegram"; exit 1; }
+FILE=/etc/outlet23/telegram.env
+
+manage() {
+    cd /srv/outlet23
+    runuser -u outlet23 -- /bin/sh -c '
+        set -a; . /etc/outlet23/outlet23.env; [ -f /etc/outlet23/telegram.env ] && . /etc/outlet23/telegram.env; set +a
+        exec /srv/outlet23/.venv/bin/python /srv/outlet23/manage.py notif_telegram "$@"
+    ' sh "$@"
+}
+
+case "${1:-}" in
+    --hapus)
+        rm -f "$FILE"
+        echo "Notifikasi Telegram dimatikan ($FILE dihapus)."
+        exit 0 ;;
+    --uji)
+        [ -f "$FILE" ] || { echo "Belum diatur. Jalankan: sudo outlet23-telegram"; exit 1; }
+        manage --tes
+        exit 0 ;;
+esac
+
+command -v curl >/dev/null || { echo "curl belum terpasang: sudo apt install -y curl"; exit 1; }
+
+echo "Langkah sebelum ini (sekali saja):"
+echo "  1. Di Telegram, chat @BotFather -> /newbot -> salin token bot."
+echo "  2. Masukkan bot itu ke grup tim CMS23, lalu kirim satu pesan apa saja di grup (mis. /start)."
+echo
+read -r -s -p "Token bot (tidak tampil saat diketik): " TOKEN; echo
+TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+case "$TOKEN" in
+    *:*) ;;
+    *) echo "Format token salah (contoh 123456789:AA...)."; exit 1 ;;
+esac
+case "$TOKEN" in *"'"*) echo "Token tidak boleh berisi tanda kutip."; exit 1;; esac
+
+# Token lewat stdin (-K -) supaya tidak terlihat di daftar proses.
+tg() { printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$TOKEN" "$1" | curl -sS --max-time 15 -K - || true; }
+ME=$(tg getMe)
+case "$ME" in
+    *'"ok":true'*) echo "Token benar: bot @$(printf '%s' "$ME" | sed -n 's/.*"username":"\([^"]*\)".*/\1/p')" ;;
+    *) echo "Token ditolak Telegram atau server tidak bisa menghubungi api.telegram.org."; exit 1 ;;
+esac
+
+# Cari ID grup dari pesan terakhir yang diterima bot.
+UPD=$(tg getUpdates)
+FOUND=$(printf '%s' "$UPD" | tr '{' '\n' | sed -n 's/.*"id":\(-[0-9]*\),"title":"\([^"]*\)".*/\1  \2/p' | sort -u)
+if [ -n "$FOUND" ]; then
+    echo "Grup yang terlihat oleh bot (ID  nama):"
+    printf '%s\n' "$FOUND" | sed 's/^/  /'
+    DEF=$(printf '%s\n' "$FOUND" | head -n1 | awk '{print $1}')
+else
+    echo "Belum ada grup yang terlihat. Pastikan bot sudah masuk grup dan ada pesan baru di grup,"
+    echo "atau ketik ID grup sendiri (diawali tanda minus, mis. -1001234567890)."
+    DEF=""
+fi
+read -r -p "ID grup${DEF:+ [$DEF]}: " CHAT; CHAT=${CHAT:-$DEF}
+case "$CHAT" in
+    -[0-9]*|[0-9]*) ;;
+    *) echo "ID grup harus angka (grup diawali tanda minus)."; exit 1 ;;
+esac
+case "$CHAT" in *[!0-9-]*) echo "ID grup harus angka."; exit 1;; esac
+
+umask 077
+mkdir -p /etc/outlet23
+printf "TELEGRAM_BOT_TOKEN='%s'\nTELEGRAM_CHAT_ID='%s'\n" "$TOKEN" "$CHAT" > "$FILE"
+chown root:outlet23 "$FILE"; chmod 640 "$FILE"
+unset TOKEN
+echo "Tersimpan di $FILE (hanya bisa dibaca root dan layanan outlet23)."
+echo "Mengirim pesan uji dan ringkasan kamera ke grup..."
+if manage --tes --ringkasan; then
+    echo "Selesai. Notifikasi berjalan otomatis bersama cek kamera tiap 5 menit."
+else
+    echo "Pesan uji gagal. Periksa: bot sudah di grup, ID grup benar, server bisa membuka api.telegram.org."
+    exit 1
+fi

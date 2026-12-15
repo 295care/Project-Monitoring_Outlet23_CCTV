@@ -144,12 +144,34 @@ Data asli dan Prometheus disambungkan di tahap berikutnya.
 | Perlu apa | Perintah |
 |---|---|
 | Ambil update terbaru dari GitHub | `outlet23-update` |
+| Atur / uji notifikasi Telegram kamera mati | `sudo outlet23-telegram` / `sudo outlet23-telegram --uji` |
 | Cek layanan jalan atau tidak | `systemctl status outlet23` |
 | Lihat log aplikasi | `journalctl -u outlet23 -n 100 --no-pager` |
 | Restart aplikasi | `systemctl restart outlet23` |
 | Perintah Django lain | `outlet23-manage <perintah>` (mis. `outlet23-manage cek_prometheus`) |
 | Ubah pengaturan | `nano /etc/outlet23/outlet23.env` lalu `systemctl restart outlet23` |
 | Tolak bot yang membuka IP server langsung | `outlet23-nginx-default` (otomatis ikut `outlet23-update`; hanya dipasang jika dashboard memakai domain dan belum ada `default_server` lain) |
+
+## Notifikasi Telegram kamera mati (grup tim CMS23)
+
+Butuh akun monitor NVR sudah diatur (`sudo outlet23-nvr-monitor`), karena notifikasi ikut jadwal cek kamera tiap 5 menit.
+
+1. Di Telegram, chat **@BotFather**, kirim `/newbot`, beri nama (mis. *CMS23 Kamera*), lalu salin **token bot**.
+2. Masukkan bot itu ke grup tim CMS23. Kirim satu pesan apa saja di grup (mis. `/start`) supaya bot bisa melihat ID grup.
+3. Di VPS jalankan:
+
+   ```bash
+   sudo outlet23-telegram
+   ```
+
+   Tempel token (tidak tampil saat diketik), lalu pilih ID grup yang ditampilkan (diawali tanda minus).
+   Skrip menyimpan pengaturan di `/etc/outlet23/telegram.env`, lalu mengirim pesan uji dan ringkasan kamera yang sedang mati ke grup.
+
+Selesai. Mulai sekarang grup menerima pesan saat kamera mati lebih dari 10 menit dan saat kamera pulih.
+Kirim uji lagi: `sudo outlet23-telegram --uji`. Matikan: `sudo outlet23-telegram --hapus`.
+Ubah batas menit: tambahkan `CAMERA_ALERT_MINUTES=15` di `/etc/outlet23/outlet23.env`, lalu `systemctl restart outlet23`.
+
+Jika bot dijadikan admin grup atau grup berubah menjadi supergroup, ID grup bisa berubah. Jalankan `sudo outlet23-telegram` lagi.
 
 ## Ganti domain atau subdomain (misalnya ada revisi nama)
 

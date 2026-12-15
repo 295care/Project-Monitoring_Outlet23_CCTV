@@ -1,0 +1,96 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Riwayat kamera{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <h1>Riwayat kamera</h1>
+    <p class="sub">Kamera yang mati saat NVR-nya online, per site. Hanya kamera yang mati paling tidak {{ d.threshold }} menit; kanal kosong di NVR tidak dihitung.</p>
+  </div>
+  <a class="btn" href="?p={{ period.kind }}&d={{ period.start.isoformat }}&csv=1{% if q %}&q={{ q|urlencode }}{% endif %}&urut={{ sort }}">⬇ Export CSV</a>
+</div>
+
+{% include "monitoring/_history_tabs.html" with tab="kamera" %}
+{% include "monitoring/_period_bar.html" %}
+
+<div class="cards">
+  <div class="card camcard{% if d.down_now %} hot{% endif %}"><span class="lbl">MASIH MATI SEKARANG</span><span class="num m camn">{{ d.down_now }}</span>
+    <span class="note">kamera di {{ d.down_now_sites }} site</span></div>
+  <div class="card"><span class="lbl">KAMERA PERNAH MATI</span><span class="num m">{{ d.cameras }}</span>
+    <span class="note">di {{ d.sites }} site</span></div>
+  <div class="card"><span class="lbl">KEJADIAN KAMERA MATI</span><span class="num m">{{ d.total_count }}</span>
+    <span class="note">{{ period.prev_label }} {{ d.prev_count }}</span></div>
+  <div class="card"><span class="lbl">TOTAL DURASI</span><span class="num m">{{ d.total_duration }}</span>
+    <span class="note">semua kamera dijumlahkan</span></div>
+</div>
+
+<section aria-labelledby="tbl">
+  <h2 id="tbl" class="sr-only">Per site</h2>
+  <form method="get" class="toolbar">
+    <input type="hidden" name="p" value="{{ period.kind }}"><input type="hidden" name="d" value="{{ period.start.isoformat }}">
+    <div class="search" style="max-width:360px">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+      <input type="search" name="q" value="{{ q }}" placeholder="Cari outlet, ID site, atau router" aria-label="Cari outlet, ID site, atau router">
+    </div>
+    <div class="filters">
+      <label class="sr-only" for="urut">Urutkan</label>
+      <select id="urut" name="urut" onchange="this.form.submit()">
+        <option value="kamera"{% if sort == "kamera" %} selected{% endif %}>Urut: paling banyak kamera mati</option>
+        <option value="kejadian"{% if sort == "kejadian" %} selected{% endif %}>Urut: paling sering</option>
+        <option value="durasi"{% if sort == "durasi" %} selected{% endif %}>Urut: paling lama</option>
+        <option value="router"{% if sort == "router" %} selected{% endif %}>Urut: nomor router</option>
+      </select>
+    </div>
+  </form>
+  <div class="tablewrap">
+    <table class="t">
+      <thead><tr>
+        <th scope="col">Outlet</th><th scope="col">Router</th><th scope="col">Kamera mati</th><th scope="col">Kanal</th>
+        <th scope="col">Kejadian</th><th scope="col">Total durasi</th><th scope="col">Terlama</th><th scope="col">Terakhir mati</th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <th scope="row"><a href="{% url 'history_site' r.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}#kamera">{{ r.site.name|default:"(tanpa nama)" }}</a>
+            <div class="m tiny muted" style="font-weight:400">{{ r.site.site_id }}</div></th>
+          <td class="m">{{ r.site.router_number }}</td>
+          <td class="nowrap"><span class="hbar" style="width:{{ r.bar }}px;background:#f0b429"></span><span class="m cam-down">{{ r.cameras }} kamera</span>
+            {% if r.down_now %}<div class="tiny cam-down">masih mati: {{ r.down_now_label }}</div>{% endif %}</td>
+          <td class="small">{{ r.channels_label }}</td>
+          <td class="m">{{ r.count }}×</td>
+          <td class="m small">{{ r.duration_label }}</td>
+          <td class="m small">{{ r.longest_label }}</td>
+          <td class="small muted m">{{ r.last_at|date:"j M H.i"|default:"—" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8" class="empty">{% if q %}Tidak ada site yang cocok.{% else %}Tidak ada kamera mati di periode ini.{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="tiny muted" style="margin:0">{{ rows|length }} site · klik nama outlet untuk rincian per kamera. Kejadian dihitung dari awal kamera mati di periode ini; durasi termasuk yang terbawa dari periode sebelumnya. Data dari pantau kamera per kanal (dicek tiap 5 menit).</p>
+</section>
+
+<section aria-labelledby="ev" style="margin-top:6px">
+  <h2 id="ev" class="panel-title">Rincian kejadian ({{ d.events|length }})</h2>
+  <div class="tablewrap">
+    <table class="t">
+      <thead><tr><th scope="col">Outlet</th><th scope="col">Kamera</th><th scope="col">Mulai mati</th><th scope="col">Pulih</th><th scope="col">Durasi</th><th scope="col">Keterangan</th></tr></thead>
+      <tbody>
+      {% for e in d.events|slice:":200" %}
+        <tr>
+          <th scope="row" class="small"><a href="{% url 'history_site' e.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}#kamera">{{ e.site.name }}</a> <span class="m tiny muted">R{{ e.site.router_number }}</span></th>
+          <td class="m small">{{ e.ch_label }}</td>
+          <td class="m small">{{ e.started_at|date:"j M H.i" }}</td>
+          <td class="m small">{% if e.ended_at %}{{ e.ended_at|date:"j M H.i" }}{% else %}<span class="cam-down">masih mati</span>{% endif %}</td>
+          <td class="m small{% if not e.ended_at %} cam-down{% endif %}">{{ e.duration_label }}</td>
+          <td class="small">{{ e.detail|default:"—" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" class="empty">Tidak ada kejadian.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if d.events|length > 200 %}<p class="tiny muted" style="margin:0">Menampilkan 200 kejadian terbaru. Semua kejadian ada di Export CSV.</p>{% endif %}
+</section>
+{% endblock %}

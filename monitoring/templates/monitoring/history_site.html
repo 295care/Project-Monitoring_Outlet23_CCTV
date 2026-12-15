@@ -68,6 +68,33 @@
   </table>
 </div>
 
+{% if site.channel_check or d.cam_events %}
+<div class="toolbar" id="kamera" style="margin-top:6px">
+  <h2 class="panel-title">Riwayat kamera mati</h2>
+  <span class="small muted">{% if d.cam %}{{ d.cam.cameras }} kamera pernah mati · {{ d.cam.count }} kejadian · total {{ d.cam.duration_label }}{% if d.cam.down_now %} · <span class="cam-down">masih mati: {{ d.cam.down_now_label }}</span>{% endif %}{% else %}tidak ada kamera mati di periode ini{% endif %}</span>
+  <a class="small" style="margin-left:auto" href="{% url 'history_cameras' %}?p={{ period.kind }}&d={{ period.start.isoformat }}">Riwayat kamera semua site →</a>
+</div>
+<div class="tablewrap">
+  <table class="t">
+    <thead><tr><th scope="col">Kamera</th><th scope="col">Mulai mati</th><th scope="col">Pulih</th><th scope="col">Durasi</th><th scope="col">Keterangan</th></tr></thead>
+    <tbody>
+    {% for e in d.cam_events %}
+      <tr>
+        <th scope="row" class="m small">{{ e.ch_label }}</th>
+        <td class="m small">{{ e.started_at|date:"j M Y H.i" }}</td>
+        <td class="m small">{% if e.ended_at %}{{ e.ended_at|date:"j M H.i" }}{% else %}<span class="cam-down">masih mati</span>{% endif %}</td>
+        <td class="m small{% if not e.ended_at %} cam-down{% endif %}">{{ e.duration_label }}</td>
+        <td class="small">{{ e.detail|default:"—" }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5" class="empty">Tidak ada kamera mati (lebih dari {{ cam_minutes }} menit) di periode ini.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="tiny muted" style="margin:0">Hanya kamera yang mati paling tidak {{ cam_minutes }} menit. Kanal kosong di NVR tidak dihitung.</p>
+{% endif %}
+
 {% if user_is_operator and maint_form %}
 {% include "monitoring/_maintenance_form.html" with next_url=request.get_full_path dialog_id="catat-maintenance" %}
 {% endif %}

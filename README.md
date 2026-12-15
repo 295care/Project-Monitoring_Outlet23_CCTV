@@ -94,13 +94,14 @@ DJANGO_DEBUG=1 python manage.py test
 
 | Alamat | Isi | Akses |
 |---|---|---|
-| `/` | Dashboard: kartu Offline / Online / Belum terverifikasi (bisa diklik untuk filter), pencarian outlet, router, SN, atau IP, tabel atau ubin, panel Baru Pulih dan Kanal NVR Hampir Penuh, refresh otomatis | Semua |
-| `/tv/` | Mode layar TV: huruf besar, hanya gangguan | Semua |
+| `/` | Dashboard: kartu Offline / Online / Kamera bermasalah / Belum terverifikasi (bisa diklik untuk filter), pencarian outlet, router, SN, atau IP, tabel atau ubin, panel Baru Pulih dan Kanal NVR Hampir Penuh, refresh otomatis | Semua |
+| `/tv/` | Mode layar TV: huruf besar, hanya gangguan (NVR offline dan kamera bermasalah) | Semua |
 | `/sites/` | Kelola Site: tab Aktif dan Arsip, temuan yang perlu dicek, audit log | Operator, Admin |
 | `/sites/tambah/` | Formulir Tambah Site | Admin |
 | `/sites/<id>/` | Detail NVR, riwayat SN, riwayat catatan offline, Ganti NVR, Tutup permanen (Admin) | Operator, Admin |
 | `/history/` | History site: jumlah dan durasi offline per site, jumlah maintenance, per hari/minggu/bulan, site paling sering dan paling lama offline, Export CSV | Semua |
-| `/history/<id>/` | History satu site: grafik offline per jam/hari, daftar kejadian offline dan maintenance, Catat maintenance (Operator, Admin) | Semua |
+| `/history/kamera/` | Riwayat kamera: per site, kamera mana yang mati, kapan, berapa lama, dan yang masih mati; Export CSV | Semua |
+| `/history/<id>/` | History satu site: grafik offline per jam/hari, daftar kejadian offline dan maintenance, riwayat kamera mati, Catat maintenance (Operator, Admin) | Semua |
 | `/pengaturan/` | Alasan offline: tambah, ubah nama, urutan, dikecualikan, lama tinjau | Admin |
 | `/pengaturan/pengguna/` | Pengguna: role, reset password, buka kunci, nonaktifkan | Admin |
 | `/ganti-password/` | Ganti password sendiri | Semua |
@@ -110,6 +111,7 @@ DJANGO_DEBUG=1 python manage.py test
 ## Aturan status
 
 - **Online**: probe berjalan dan web NVR merespons (`probe_success=1`). Kondisi video tiap kanal dicek terpisah.
+- **Kamera bermasalah** (kuning): tetap Online dan tetap dihitung online, tetapi ada kamera terpakai yang mati, mis. "2 dari 4 kamera mati". Hanya untuk site yang dipantau per kanal, dari hasil baca kanal 20 menit terakhir. Kanal kosong di NVR tidak dihitung sebagai kamera mati. Tampil di dashboard (kartu dan tab sendiri), mode TV, dan PDF Daftar NVR.
 - **Offline**: probe berjalan dan web NVR gagal merespons (`probe_success=0`).
 - **Belum terverifikasi**: belum ada hasil probe, data lebih tua dari 2× interval scrape, atau scrape gagal (`up=0`). Site baru selalu mulai di sini.
 - **Offline diketahui**: offline, tapi sudah dicatat dengan alasan yang dikecualikan (misalnya internet belum ready, toko disegel) dan tanggal tinjau belum lewat. Tidak dihitung di kartu Offline dan tidak tampil di mode TV. Lewat tanggal tinjau, site kembali ke Offline. Saat site online lagi, catatan otomatis ditutup ke riwayat.
@@ -184,6 +186,34 @@ Lihat `.env.example` untuk daftar lengkap. Yang utama:
 | `HISTORY_BACKFILL_DAYS` | `15` | `catat_offline` pertama kali membaca mundur sejauh ini (samakan dengan retensi Prometheus) |
 | `HISTORY_STALE_MINUTES` | `30` | halaman History memberi peringatan jika perekam tidak jalan selama ini |
 | `APPROVED_NETWORKS` | `192.168.0.0/16,172.16.0.0/16@156` | `CIDR[@router_minimal]` |
+
+## Kanal NVR dan kamera
+
+Untuk site yang dipantau per kanal, data kanal diisi otomatis dari NVR setiap 5 menit:
+
+- **Kapasitas kanal** dari model NVR (DS-7608NI → 8 kanal, DS-7104NI → 4, NVR-108MH → 8). Jika data di CMS berbeda, diganti dan dicatat di audit log (*Kanal NVR otomatis*).
+- **Jumlah kamera** = kanal yang diisi kamera di NVR (kamera terpakai).
+- Di dashboard tampil sebagai `6/6` dengan 8 bar: hijau normal, merah mati, abu-abu putus-putus = kanal kosong ("dari 8 kanal · 2 kosong").
+
+## Notifikasi Telegram kamera mati
+
+Grup Telegram tim CMS23 menerima pesan:
+
+- **Kamera mati**: kamera terpakai mati paling tidak `CAMERA_ALERT_MINUTES` (bawaan 10 menit) dan NVR-nya online. Satu pesan per site, berisi semua kamera yang mati, mis. "2 dari 6 kamera mati". Kedipan sesaat tidak dikirim.
+- **Kamera pulih**: kamera yang sudah dikabarkan mati kembali normal, beserta lama matinya.
+- NVR yang offline seluruhnya tidak dikirim dari sini (sudah ditangani alert Offline NVR). Kamera yang masih mati saat NVR kembali online baru dikabarkan saat itu.
+
+Pengiriman berjalan bersama `cek_kanal` (timer `outlet23-kanal`, tiap 5 menit). Atur sekali di VPS dengan
+`sudo outlet23-telegram` (lihat [deploy/PANDUAN-VPS.md](deploy/PANDUAN-VPS.md)). Token bot disimpan di
+`/etc/outlet23/telegram.env`, hanya dibaca layanan `outlet23-kanal`, tidak masuk database.
+
+```bash
+outlet23-manage notif_telegram --lihat       # ringkasan kamera yang sedang mati (tidak dikirim)
+sudo outlet23-telegram --uji                 # kirim pesan uji ke grup
+sudo outlet23-telegram --hapus               # matikan notifikasi
+```
+
+Tautan "Lihat kamera" di pesan memakai `OUTLET23_PUBLIC_URL`, atau alamat pertama `DJANGO_CSRF_TRUSTED_ORIGINS`.
 
 ## Menu History (offline dan maintenance)
 

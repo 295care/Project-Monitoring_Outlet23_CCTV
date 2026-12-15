@@ -318,6 +318,7 @@ class AuditLog(models.Model):
         ("camera_swap", "Ganti kamera"),
         ("export", "Ekspor laporan"),
         ("camera_fill", "Data kamera otomatis"),
+        ("channel_auto", "Kanal NVR otomatis"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -579,6 +580,14 @@ class ChannelEvent(models.Model):
     detail = models.CharField(max_length=40, blank=True)
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)
+    # Notifikasi Telegram: kapan "kamera mati" dan "kamera pulih" terkirim.
+    alert_sent_at = models.DateTimeField(null=True, blank=True)
+    recovery_sent_at = models.DateTimeField(null=True, blank=True)
+    # True = tidak dikirim (kejadian lama sebelum notifikasi aktif, atau saat bot belum diatur).
+    notify_skip = models.BooleanField(default=False)
+
+    def duration(self, now=None):
+        return (self.ended_at or now or timezone.now()) - self.started_at
 
     class Meta:
         ordering = ["-started_at"]

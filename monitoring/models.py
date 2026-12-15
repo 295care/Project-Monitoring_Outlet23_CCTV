@@ -319,6 +319,7 @@ class AuditLog(models.Model):
         ("export", "Ekspor laporan"),
         ("camera_fill", "Data kamera otomatis"),
         ("channel_auto", "Kanal NVR otomatis"),
+        ("nvr_login", "Login ulang NVR"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -624,3 +625,24 @@ class CameraRecord(models.Model):
     class Meta:
         ordering = ["-installed_at"]
         indexes = [models.Index(fields=["site", "channel", "-installed_at"])]
+
+
+class NvrTempLogin(models.Model):
+    """Akun NVR sementara (mis. admin) untuk satu site, dipakai saat akun monitor belum ada di NVR.
+
+    Diisi Admin lewat "Login ulang NVR" hanya jika akun monitor gagal dibuat. Password disimpan
+    terenkripsi (lihat nvr_login.py), tidak pernah ditampilkan atau dicatat di log/audit.
+    Dihapus otomatis begitu akun monitor bisa login lagi di NVR ini.
+    """
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="nvr_temp_login")
+    username = models.CharField(max_length=32)
+    password_enc = models.TextField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(default=timezone.now)
+    last_ok_at = models.DateTimeField(null=True, blank=True)
+    # Kapan akun monitor terakhir dicoba lagi (untuk kembali otomatis ke akun monitor).
+    monitor_checked_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.site} · akun sementara {self.username}"

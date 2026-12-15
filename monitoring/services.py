@@ -125,7 +125,7 @@ def seen_online(sites, snap, now):
 
 
 def dashboard_payload(now=None, user=None):
-    from .roles import is_operator
+    from .roles import is_admin, is_operator
 
     now = now or timezone.now()
     today = timezone.localdate(now)
@@ -237,6 +237,7 @@ def dashboard_payload(now=None, user=None):
             "check": len(issues), "check_red": sum(1 for lst in issues.values() if quality.top_level(lst) == quality.RED),
         },
         "can_note": bool(user and is_operator(user)),
+        "can_admin": bool(user and is_admin(user)),
         "reasons": reason_options(),
         "sites": rows,
         "recovered": recovered,

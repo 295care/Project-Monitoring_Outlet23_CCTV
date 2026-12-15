@@ -49,6 +49,7 @@
         {% endif %}
         <button class="btn primary" type="submit">{% if fill_need_account %}Buat akun monitor &amp; ambil data{% else %}Ambil data sekarang{% endif %}</button>
       </form>
+      {% if fill_need_account %}<p class="tiny muted" style="margin:8px 0 0">Akun monitor gagal dibuat? <button type="button" class="linkbtn" data-dialog="login-nvr">Login ulang NVR</button> bisa memakai akun NVR ini sementara.</p>{% endif %}
       {% endif %}
     </div>
     {% endif %}
@@ -126,6 +127,29 @@
       <p class="tiny" style="margin:10px 0 0"><a href="{% url 'history_site' site.pk %}">Lihat History site ini →</a></p>
     </div>
     {% include "monitoring/_maintenance_form.html" %}
+    {% if user_is_admin and site.probe_target %}
+    <dialog class="modal" id="login-nvr" aria-labelledby="login-nvr-title">
+      <form method="post" action="{% url 'site_nvr_login' site.pk %}" class="f" autocomplete="off">
+        {% csrf_token %}
+        <div class="mh">
+          <h2 id="login-nvr-title" class="mt">Login ulang NVR</h2>
+          <p class="small muted" style="margin:4px 0 0">{{ site.name }} · R{{ site.router_number }} · {{ site.probe_target }}</p>
+          <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+        </div>
+        <div class="mb">
+          <p class="help" style="margin:0">Isi akun NVR yang bisa login (biasanya <span class="m">admin</span>). Akun ini dipakai untuk membuat akun lihat-saja <span class="m">monitor</span> di NVR, lalu kamera langsung dibaca ulang. Password tidak disimpan. Login dicoba satu kali saja supaya NVR tidak mengunci IP server.</p>
+          <label>Username NVR <input name="username" value="admin" maxlength="32" autocomplete="off" required></label>
+          <label>Password NVR <input name="password" type="password" autocomplete="new-password" required></label>
+          <label class="check"><input type="checkbox" name="use_temp" value="1"> Kalau akun monitor gagal dibuat, pakai akun ini sementara untuk site ini</label>
+          <p class="warnbox">Akun sementara: password disimpan terenkripsi di server dan hanya dipakai untuk membaca status dan foto kamera site ini. Akun admin punya akses penuh ke NVR, jadi pakai hanya sampai akun monitor dibuat. Begitu akun monitor bisa login, akun sementara dihapus otomatis.</p>
+        </div>
+        <div class="mf">
+          <button type="button" class="btn" data-close>Batal</button>
+          <button class="btn primary" type="submit">Login &amp; baca ulang kamera</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
     <dialog class="modal" id="ganti-nvr" aria-labelledby="ganti-nvr-title"{% if swap_form.errors %} data-open{% endif %}>
       <form method="post" action="{% url 'site_swap_nvr' site.pk %}" class="f" novalidate>
         {% csrf_token %}

@@ -10,9 +10,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from . import autofill, channels
+from . import autofill, channels, nvr_login
 from . import history as hist
 from . import quality
 from . import reports
@@ -252,6 +253,8 @@ def _channel_ctx(site):
     return {
         "chan_on": True,
         "chan_poll": poll,
+        "login_failed": channels.login_failed(poll),
+        "temp_login": nvr_login.active(site),
         "sn_from_nvr": bool(poll and channels.same_nvr(site.nvr_sn, poll.nvr_serial)),
         "chan_rows": rows,
         "chan_up": sum(1 for r in rows if r.online),
@@ -304,6 +307,7 @@ def site_channel_snapshot(request, pk, ch):
     try:
         # live=1: mode live lewat port web (uji coba), hanya untuk outlet live; cache 1 detik.
         is_live = request.GET.get("live") == "1" and site.live_port is not None
+        creds = nvr_login.creds_for(site, creds)  # akun sementara dari Login ulang NVR, kalau ada
         data = channels.snapshot(site, ch, creds, hd=request.GET.get("hd") == "1", live=is_live)
     except channels.SnapshotError as e:
         return HttpResponse(str(e), status=e.status if e.status in (401, 403) else 502,
@@ -347,6 +351,48 @@ def site_camera_fill(request, pk):
         messages.success(request, f"Data kamera {site} berhasil diambil: {site.channels.count()} kanal terbaca.")
     else:
         messages.error(request, f"Data kamera {site} belum bisa diambil: {msg}")
+    return redirect(url)
+
+
+@require_POST
+@admin_required
+@sensitive_post_parameters("password")
+def site_nvr_login(request, pk):
+    """Form "Login ulang NVR" (Admin) saat status kamera gagal baca karena login akun monitor ditolak.
+
+    Username/password NVR dipakai untuk membuat akun monitor lalu membaca ulang kamera. Password tidak
+    disimpan, kecuali Admin memilih memakai akun ini sementara (terenkripsi, hanya untuk site ini).
+    """
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    url = reverse("site_detail", args=[site.pk]) + "#kamera"
+    if request.POST.get("action") == "hapus-sementara":
+        with transaction.atomic():
+            done = nvr_login.clear(site, request.user, "dihapus Admin, kembali memakai akun monitor")
+        if done:
+            messages.success(request, f"Akun sementara {site} dihapus. Kamera kembali dibaca memakai akun monitor.")
+        return redirect(url)
+    if not site.probe_target:
+        messages.error(request, "Alamat publik site ini belum diisi.")
+        return redirect(url)
+    creds = channels.credentials()
+    if creds is None:
+        messages.error(request, "Akun monitor NVR belum diatur di server (sudo outlet23-nvr-monitor).")
+        return redirect(url)
+    username = (request.POST.get("username") or "").strip()[:32]
+    password = request.POST.get("password", "")
+    if not username or not password:
+        messages.error(request, "Isi username dan password NVR.")
+        return redirect(reverse("site_detail", args=[site.pk]) + "#login-nvr")
+    with transaction.atomic():
+        out = nvr_login.relogin(site, request.user, username, password, creds,
+                                allow_temp=request.POST.get("use_temp") == "1")
+    del password
+    if out.ok:
+        messages.success(request, f"{site}: {out.message}")
+    else:
+        messages.error(request, f"{site}: {out.message}")
+    if out.sn_note:
+        messages.warning(request, out.sn_note)
     return redirect(url)
 
 

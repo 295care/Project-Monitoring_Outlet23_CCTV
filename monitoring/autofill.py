@@ -193,10 +193,14 @@ def run(creds, now=None, poll=None, statuses=None, force=False, workers=8):
 
     if not due:
         return []
+    from . import nvr_login
+
+    logins = {site.pk: nvr_login.plan(site, creds, now) for site, _ in due}
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(due)))) as ex:
-        results = list(ex.map(lambda sf: poll(sf[0].probe_target, creds), due))
+        results = list(ex.map(lambda sf: nvr_login.poll_plan(sf[0].probe_target, logins[sf[0].pk], poll), due))
     out = []
-    for (site, fill), res in zip(due, results):
+    for (site, fill), (kind, res, tried) in zip(due, results):
+        res = nvr_login.settle(site, kind, res, tried, now)
         out.append((site, apply_result(site, fill, res, now)))
     return out
 
@@ -205,10 +209,12 @@ def fill_now(site, creds, user, poll=None, now=None):
     """Tombol "Ambil data sekarang" (admin). Mengembalikan (fill, res)."""
     poll = poll or channels.poll_nvr
     now = now or timezone.now()
+    from . import nvr_login
+
     fill = _fill_for(site)
     if fill.pk is None:
         fill.online_at = now
-    res = poll(site.probe_target, creds)
+    res = nvr_login.poll_site(site, creds, poll, now)
     return apply_result(site, fill, res, now, user=user, how="lewat tombol Ambil data sekarang"), res
 
 

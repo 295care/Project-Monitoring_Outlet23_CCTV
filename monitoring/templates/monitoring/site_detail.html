@@ -87,7 +87,7 @@
               <td class="m">{{ h.sn|default:"—" }}</td>
               <td class="m">{{ h.channel_capacity|default_if_none:"—" }}</td>
               <td class="m">{{ h.camera_count|default_if_none:"—" }}</td>
-              <td class="m small">{{ h.installed_at|date:"d M Y" }} – {% if h.removed_at %}{{ h.removed_at|date:"d M Y" }}{% else %}<span style="color:#4fd18b">sekarang</span>{% endif %}</td>
+              <td class="m small">{{ h.installed_at|date:"d M Y" }} – {% if h.removed_at %}{{ h.removed_at|date:"d M Y" }}{% else %}<span style="color:var(--green)">sekarang</span>{% endif %}</td>
               <td class="small">{{ h.get_reason_display }}{% if h.note %}<div class="tiny muted">{{ h.note }}</div>{% endif %}</td>
               <td class="small muted">{{ h.recorded_by.get_username|default:"impor" }}</td>
             </tr>
@@ -101,7 +101,7 @@
       <ul class="list small">
       {% for n in notes %}
         <li style="display:block"><strong>{{ n.reason }}</strong>{% if n.text %} · {{ n.text }}{% endif %}
-          <div class="tiny muted">{{ n.by }} · {{ n.at_label }} · tinjau {{ n.review_label }}{% if n.open %} · <span style="color:#c7cffd">aktif</span>{% else %} · {{ n.closed_label }}{% endif %}</div></li>
+          <div class="tiny muted">{{ n.by }} · {{ n.at_label }} · tinjau {{ n.review_label }}{% if n.open %} · <span style="color:var(--known-text)">aktif</span>{% else %} · {{ n.closed_label }}{% endif %}</div></li>
       {% empty %}<li class="muted" style="display:block">Belum ada catatan offline.</li>{% endfor %}
       </ul>
     </div>
@@ -109,7 +109,7 @@
       <h2 class="panel-title">Audit log site ini</h2>
       <ul class="list small">
       {% for l in audit %}
-        <li style="display:block"><span class="m muted">{{ l.at|date:"d M Y H.i" }}</span> · <strong>{{ l.user.get_username|default:"sistem" }}</strong><div style="color:#c3cdd9">{{ l.summary }}</div></li>
+        <li style="display:block"><span class="m muted">{{ l.at|date:"d M Y H.i" }}</span> · <strong>{{ l.user.get_username|default:"sistem" }}</strong><div style="color:var(--text-2)">{{ l.summary }}</div></li>
       {% empty %}<li class="muted" style="display:block">Belum ada perubahan.</li>{% endfor %}
       </ul>
     </div>

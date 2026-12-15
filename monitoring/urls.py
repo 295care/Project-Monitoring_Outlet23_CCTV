@@ -6,6 +6,7 @@ urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("tv/", views.wall, name="wall"),
     path("api/status/", views.status_api, name="status_api"),
+    path("api/tema/", views.theme_api, name="theme_api"),
     path("api/sites/<int:pk>/catatan/", views.offline_note_api, name="offline_note_api"),
     path("api/sites/<int:pk>/catatan/hapus/", views.offline_note_remove, name="offline_note_remove"),
     path("sites/", views.site_list, name="site_list"),

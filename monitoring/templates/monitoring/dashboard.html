@@ -59,7 +59,7 @@
   <section aria-labelledby="tbl-title">
     <div class="toolbar">
       <label class="search">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
         <input type="search" id="q" placeholder="Cari outlet, nomor router, SN NVR, atau IP" aria-label="Cari outlet, nomor router, SN NVR, atau IP">
       </label>
       <label class="filters small">Alasan
@@ -126,14 +126,14 @@
 
     <div class="box" id="grid-view" hidden>
       <div class="legend">
-        <span><i class="sw" style="background:#b4232c"></i>Offline</span>
-        <span><i class="sw" style="background:#262b55;border:1px solid #3b4380"></i>Offline diketahui</span>
-        <span><i class="sw" style="border:1px dashed #f0b429"></i>Belum terverifikasi</span>
-        <span><i class="sw" style="background:#15362a"></i>Online</span>
-        <span><i class="sw" style="background:#3a2c0a;border:1px solid #6b5212"></i>Perlu dicek</span>
-        <span><i class="sw" style="border:1px dotted #7f93a8"></i>Belum terpasang</span>
-        <span><i class="sw" style="border:1px solid #263343"></i>Nonaktif</span>
-        <span class="muted">Urut nomor router · arahkan kursor untuk nama outlet</span>
+        <span><i class="sw tile offline"></i>Offline</span>
+        <span><i class="sw tile known"></i>Offline diketahui</span>
+        <span><i class="sw tile unknown"></i>Belum terverifikasi</span>
+        <span><i class="sw tile online"></i>Online</span>
+        <span><i class="sw tile needs_check"></i>Perlu dicek</span>
+        <span><i class="sw tile not_installed"></i>Belum terpasang</span>
+        <span><i class="sw tile inactive"></i>Nonaktif</span>
+        <span class="muted">Urut nomor router · klik ubin untuk buka detail site</span>
       </div>
       <div class="tiles" id="tiles"></div>
     </div>
@@ -147,17 +147,17 @@
     </section>
     <section class="box">
       <h2 class="panel-title">Kanal NVR hampir penuh</h2>
-      <p class="small" style="margin:6px 0 4px;color:#c3cdd9">Site ini kemungkinan perlu ganti NVR jika kamera ditambah.</p>
+      <p class="small" style="margin:6px 0 4px;color:var(--text-2)">Site ini kemungkinan perlu ganti NVR jika kamera ditambah.</p>
       <ul class="list" id="near-full"></ul>
     </section>
     <section class="box meaning">
       <h2 class="panel-title">Arti status</h2>
-      <span><strong style="color:#4fd18b">Online</strong> · web NVR merespons. Video tiap kanal dicek terpisah.</span>
-      <span><strong style="color:#ff7b7b">Offline</strong> · web NVR gagal merespons, belum ada alasan.</span>
-      <span><strong style="color:#c7cffd">Offline diketahui</strong> · offline dengan alasan tercatat yang belum lewat tanggal tinjau ulang. Catatan ditutup otomatis saat NVR online lagi.</span>
-      <span><strong style="color:#f0b429">Belum terverifikasi</strong> · belum ada hasil pengecekan, data sudah lama, atau pengecekan gagal.</span>
-      <span><strong style="color:#f0b429">Perlu dicek</strong> · belum pernah online sejak dipantau padahal SN NVR sudah ada. Mungkin belum dipasang, mungkin alamat atau port salah. Tidak dihitung gangguan.</span>
-      <span><strong style="color:#9fb3c8">Belum terpasang</strong> · belum pernah online sejak dipantau dan SN kosong, atau ditandai Admin di Edit site. Berubah sendiri saat NVR online pertama kali.</span>
+      <span><strong style="color:var(--green)">Online</strong> · web NVR merespons. Video tiap kanal dicek terpisah.</span>
+      <span><strong style="color:var(--red-text)">Offline</strong> · web NVR gagal merespons, belum ada alasan.</span>
+      <span><strong style="color:var(--known-text)">Offline diketahui</strong> · offline dengan alasan tercatat yang belum lewat tanggal tinjau ulang. Catatan ditutup otomatis saat NVR online lagi.</span>
+      <span><strong style="color:var(--amber)">Belum terverifikasi</strong> · belum ada hasil pengecekan, data sudah lama, atau pengecekan gagal.</span>
+      <span><strong style="color:var(--amber)">Perlu dicek</strong> · belum pernah online sejak dipantau padahal SN NVR sudah ada. Mungkin belum dipasang, mungkin alamat atau port salah. Tidak dihitung gangguan.</span>
+      <span><strong style="color:var(--new-text)">Belum terpasang</strong> · belum pernah online sejak dipantau dan SN kosong, atau ditandai Admin di Edit site. Berubah sendiri saat NVR online pertama kali.</span>
       <span><strong class="muted">Nonaktif</strong> · ditandai admin (mis. unit hilang), tidak dihitung Offline.</span>
       <span>Durasi: <span class="m">&lt;<span class="t-warn">15</span> mnt</span> putih · <span class="m warn"><span class="t-warn">15</span>–<span class="t-crit">60</span> mnt</span> kuning · <span class="m crit">≥<span class="t-crit">60</span> mnt</span> merah</span>
     </section>

@@ -2,7 +2,7 @@
   <h2 class="panel-title">Audit log</h2>
   <ul class="list small">
   {% for l in audit %}
-    <li style="display:block"><span class="m muted">{{ l.at|date:"d M H.i" }}</span> · <strong>{{ l.user.get_username|default:"sistem" }}</strong><div style="color:#c3cdd9">{{ l.summary }}</div></li>
+    <li style="display:block"><span class="m muted">{{ l.at|date:"d M H.i" }}</span> · <strong>{{ l.user.get_username|default:"sistem" }}</strong><div style="color:var(--text-2)">{{ l.summary }}</div></li>
   {% empty %}<li class="muted" style="display:block">Belum ada perubahan.</li>{% endfor %}
   </ul>
 </section>

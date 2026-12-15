@@ -149,6 +149,10 @@ def dashboard_payload(now=None, user=None):
         note = open_notes.get(site.pk)
         status, reason, since = site_status(site, s, note, today)
         counts[status] += 1
+        chan = channels.site_summary(site, site.channel_capacity, now) if status == st.ONLINE else None
+        cam_issue = channels.camera_issue(chan)
+        if cam_issue:
+            counts["cam"] += 1
         rows.append({
             "pk": site.pk,
             "site_id": site.site_id,
@@ -170,7 +174,9 @@ def dashboard_payload(now=None, user=None):
             "cap": site.channel_capacity,
             "near_full": site.is_near_full,
             "live_view_url": site.live_view_url if status == st.ONLINE else None,
-            "chan": channels.site_summary(site, site.channel_capacity) if status == st.ONLINE else None,
+            "chan": chan,
+            # Kamera bermasalah: NVR online, tetapi ada kamera terpakai yang mati.
+            "cam_issue": cam_issue,
             "fill": ({"label": autofill.short_state(fills.get(site.pk)), "text": autofill.state_text(fills.get(site.pk), site)}
                      if status == st.ONLINE and site.pk in incomplete else None),
         })
@@ -226,6 +232,7 @@ def dashboard_payload(now=None, user=None):
             "online": counts[st.ONLINE], "offline": counts[st.OFFLINE], "known": counts[st.KNOWN],
             "unknown": counts[st.UNKNOWN], "inactive": counts[st.INACTIVE],
             "not_installed": counts[install.NOT_INSTALLED], "needs_check": counts[install.NEEDS_CHECK],
+            "cam": counts["cam"],
             "total": active_total, "online_pct": pct,
             "check": len(issues), "check_red": sum(1 for lst in issues.values() if quality.top_level(lst) == quality.RED),
         },

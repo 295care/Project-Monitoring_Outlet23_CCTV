@@ -18,6 +18,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var RANK = { offline: 0, needs_check: 1, known: 2, unknown: 3, online: 4, not_installed: 5, inactive: 6 };
   var TITLES = { offline: "Outlet offline", known: "Offline diketahui", online: "Outlet online", unknown: "Belum terverifikasi",
+    cam: "Kamera bermasalah: NVR online, ada kamera mati",
     needs_check: "Perlu dicek: belum pernah online", not_installed: "Belum terpasang", all: "Semua site" };
 
   function matches(s, q) {
@@ -30,13 +31,20 @@
     return s.site_id.toLowerCase().indexOf(q) >= 0;
   }
 
+  // Kamera bermasalah tetap Online, tetapi diurutkan sebelum Online biasa.
+  function rank(s) { return s.cam_issue ? 3.5 : RANK[s.status]; }
+
   function defaultOrder(a, b) {
-    var r = RANK[a.status] - RANK[b.status];
+    var r = rank(a) - rank(b);
     if (r) return r;
     if (a.status === "offline" || a.status === "known") {
       // gangguan terlama di atas; yang jam mulainya belum diketahui di bawahnya
       var am = a.duration_min === null ? -1 : a.duration_min, bm = b.duration_min === null ? -1 : b.duration_min;
       if (am !== bm) return bm - am;
+    }
+    if (a.cam_issue && b.cam_issue) {
+      var ad = a.cam_issue.down / a.cam_issue.total, bd = b.cam_issue.down / b.cam_issue.total;
+      if (ad !== bd) return bd - ad;
     }
     return a.router - b.router;
   }
@@ -63,7 +71,7 @@
     var p = state.sort.split(":"), key = p[0], dir = p[1];
     if (key === "name") return byValue(function (s) { return s.name; }, dir);
     if (key === "router") return byValue(function (s) { return s.router; }, dir);
-    if (key === "status") return byValue(function (s) { return RANK[s.status]; }, dir);
+    if (key === "status") return byValue(rank, dir);
     if (key === "cams") return byValue(camCount, dir);
     if (key === "duration") return byValue(function (s) { return s.duration_min === null || s.duration_min === undefined ? null : s.duration_min; }, dir);
     return defaultOrder;
@@ -89,6 +97,10 @@
     var badge;
     if (s.status === "offline") badge = el("span", { cls: "st-off", text: "OFFLINE" });
     else if (s.status === "known") badge = el("span", { cls: "st-known", text: "OFFLINE · DIKETAHUI" });
+    else if (s.status === "online" && s.cam_issue) {
+      badge = el("span", { cls: "st-cam", text: "KAMERA BERMASALAH", title: "NVR online · " + s.cam_issue.text + ": " + s.cam_issue.channels });
+      return el("td", null, [badge, el("div", { cls: "tiny warn", style: "margin-top:3px", text: s.cam_issue.text })]);
+    }
     else if (s.status === "online") badge = el("span", { cls: "st-on", text: "ONLINE" });
     else if (s.status === "unknown") badge = el("span", { cls: "st-unk", text: "BELUM TERVERIFIKASI" });
     else if (s.status === "needs_check") badge = el("span", { cls: "st-chk", text: "PERLU DICEK" });
@@ -152,9 +164,12 @@
     var lvl = c.down.length === 0 ? "ok" : (c.up === 0 ? "bad" : "warn");
     var note = c.down.length === 0 ? "semua normal · " + c.checked_label
       : c.down.map(function (d) { return "CH" + d.ch + (d.name ? " " + d.name : ""); }).join(", ") + " mati";
+    // Kanal maksimal NVR: 6/6 terpakai dari 8 kanal, 2 kanal kosong (abu-abu, bukan kamera mati).
+    var capText = c.capacity ? "dari " + c.capacity + " kanal" + (c.empty ? " · " + c.empty + " kosong" : " · penuh") : "kapasitas kanal belum diketahui";
     var kids = [
-      el("span", { cls: "chan " + lvl }, [bar, el("b", { text: c.up + "/" + c.total })]),
-      el("div", { cls: "tiny muted", text: note })
+      el("span", { cls: "chan " + lvl, title: c.up + " normal, " + c.down.length + " mati, dari " + c.total + " kamera terpakai" + (c.capacity ? " · NVR " + c.capacity + " kanal" : "") }, [bar, el("b", { text: c.up + "/" + c.total })]),
+      el("div", { cls: "tiny muted", text: capText }),
+      el("div", { cls: "tiny " + (c.down.length ? "warn" : "muted"), text: note })
     ];
     if (url) {
       kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat foto kamera"]));
@@ -274,6 +289,8 @@
     setNum("n-online", c.online);
     setNum("n-total", c.total);
     setNum("n-unknown", c.unknown);
+    setNum("n-cam", c.cam || 0);
+    $("card-cam").classList.toggle("hot", (c.cam || 0) > 0);
     setNum("n-not_installed", c.not_installed || 0);
     $("setup-note").textContent = (c.needs_check ? c.needs_check + " site lain perlu dicek · " : "") + "belum pernah online sejak dipantau, tidak dihitung gangguan";
     $("pct").textContent = String(c.online_pct).replace(".", ",");
@@ -290,17 +307,20 @@
     if (state.filter === null) state.filter = c.offline > 0 ? "offline" : "all";
     fillReasonFilter();
     $("rf-check").textContent = "Perlu dicek data (" + (c.check || 0) + ")";
-    ["offline", "known", "online", "unknown", "not_installed"].forEach(function (f) {
+    ["offline", "known", "online", "cam", "unknown", "not_installed"].forEach(function (f) {
       $("card-" + f).setAttribute("aria-pressed", String(state.filter === f));
     });
 
     var q = state.q.trim().toLowerCase();
     var scope = data.sites.filter(function (s) { return matches(s, q); });
-    var match = scope.filter(function (s) { return (state.filter === "all" || state.rf === "check" || s.status === state.filter) && rfMatch(s); }).sort(sorter());
+    var match = scope.filter(function (s) {
+      var inTab = state.filter === "all" || state.rf === "check" || s.status === state.filter || (state.filter === "cam" && !!s.cam_issue);
+      return inTab && rfMatch(s);
+    }).sort(sorter());
 
     $("tbl-name").textContent = state.rf === "check" ? "Perlu dicek data" : TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
-    var tabCounts = { offline: c.offline, known: c.known, online: c.online, unknown: c.unknown,
+    var tabCounts = { offline: c.offline, known: c.known, online: c.online, cam: c.cam || 0, unknown: c.unknown,
       needs_check: c.needs_check || 0, not_installed: c.not_installed || 0, all: data.sites.length };
     document.querySelectorAll("[data-count]").forEach(function (b) { b.textContent = tabCounts[b.getAttribute("data-count")]; });
     document.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-pressed", String(state.filter === b.getAttribute("data-tab"))); });
@@ -318,7 +338,7 @@
 
     var tiles = $("tiles");
     tiles.replaceChildren.apply(tiles, scope.slice().sort(function (a, b) { return a.router - b.router; }).map(function (s) {
-      return el("div", { cls: "tile " + s.status + (changed(s) ? " chg" : ""), title: s.name + " · router " + s.router + " · " + (s.note ? s.note.reason : s.reason) }, [
+      return el("div", { cls: "tile " + s.status + (s.cam_issue ? " cam" : "") + (changed(s) ? " chg" : ""), title: s.name + " · router " + s.router + " · " + (s.cam_issue ? "Kamera bermasalah: " + s.cam_issue.text : (s.note ? s.note.reason : s.reason)) }, [
         el("b", { cls: "m", text: String(s.router) }), el("span", { text: s.name })
       ]);
     }));

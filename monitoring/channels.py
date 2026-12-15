@@ -26,7 +26,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import ChannelAlias, ChannelEvent, ChannelPoll, ChannelStatus, Site
+from .models import CHANNEL_CHOICES, ChannelAlias, ChannelEvent, ChannelPoll, ChannelStatus, Site
 
 STATUS_PATH = "/ISAPI/ContentMgmt/InputProxy/channels/status"
 NAMES_PATH = "/ISAPI/ContentMgmt/InputProxy/channels"
@@ -41,6 +41,9 @@ NO_INFO_PATH = "-"
 CAMERA_INFO_AGE = timedelta(hours=24)
 TIMEOUT = 10
 AUTH_PAUSE = timedelta(minutes=60)
+# Hasil baca kanal lebih tua dari ini tidak dipakai untuk status "Kamera bermasalah"
+# (cek_kanal jalan tiap 5 menit; 20 menit = beberapa kali gagal jalan berturut-turut).
+FRESH_FOR = timedelta(minutes=20)
 
 DETAIL_TEXT = {
     "connect": "Normal",
@@ -202,6 +205,21 @@ def parse_device(xml_text):
 _SHORT_SN = re.compile(r"\d{8}[A-Z]{4}([A-Z]{1,2}\d{7,8})[A-Z]{2,5}$")
 
 
+# Model NVR Hikvision: DS-7608NI-K2 -> 8 kanal, DS-7732NI -> 32, DS-7104NI -> 4, DS-9616NI -> 16.
+# HiLook: NVR-108MH-C -> 8, NVR-216MH-C -> 16.
+_MODEL_CH = (re.compile(r"^I?DS-[79]\d(\d{2})", re.I), re.compile(r"^NVR-\d(\d{2})", re.I))
+
+
+def capacity_from_model(model):
+    """Jumlah kanal maksimal NVR dari nama modelnya, atau None kalau tidak dikenali."""
+    for rx in _MODEL_CH:
+        m = rx.match((model or "").strip())
+        if m:
+            n = int(m.group(1))
+            return n if n in dict(CHANNEL_CHOICES) else None
+    return None
+
+
 def short_serial(serial):
     """SN pendek (seperti di stiker) dari serial lengkap, atau "" kalau formatnya tidak dikenali."""
     m = _SHORT_SN.search((serial or "").strip().upper())
@@ -328,6 +346,7 @@ def save_result(site, result, now=None):
             return poll
         if result.serial:
             sync_serial(site, poll, result.serial, result.model, now)
+        sync_capacity(site, result.model or poll.nvr_model, len(result.channels))
         if result.info_path is not None:
             ChannelPoll.objects.filter(pk=poll.pk).update(camera_info_path=result.info_path, camera_info_at=now)
         current = {c.channel: c for c in ChannelStatus.objects.filter(site=site)}
@@ -391,6 +410,37 @@ def sync_serial(site, poll, serial, model, now):
                  f"Terdeteksi otomatis dari NVR{' (' + model + ')' if model else ''}")
         poll.pending_serial = ""
     poll.save(update_fields=["nvr_serial", "nvr_model", "serial_at", "pending_serial"])
+
+
+def sync_capacity(site, model, used):
+    """Isi kapasitas kanal dari model NVR dan jumlah kamera dari kanal yang terpakai di NVR.
+
+    Contoh: NVR DS-7608NI dengan 6 kamera -> kapasitas 8 kanal, 6 kamera (2 kanal kosong).
+    Kanal kosong tidak dihitung sebagai kamera mati. Setiap perubahan dicatat di audit log.
+    """
+    from .services import record_audit
+
+    cap = capacity_from_model(model)
+    if cap is not None and cap < used:
+        cap = None  # model tidak cocok dengan isi NVR, jangan dipakai
+    before = {"cap": site.channel_capacity, "cams": site.camera_count}
+    fields, parts = [], []
+    if cap and cap != site.channel_capacity:
+        site.channel_capacity = cap
+        fields.append("channel_capacity")
+        parts.append(f"kapasitas {before['cap'] or '—'} → {cap} kanal (model {model})")
+    limit = site.channel_capacity
+    if used and used != site.camera_count and (limit is None or used <= limit):
+        site.camera_count = used
+        fields.append("camera_count")
+        parts.append(f"kamera terpakai {before['cams'] if before['cams'] is not None else '—'} → {used}")
+    if not fields:
+        return False
+    site.save(update_fields=fields + ["updated_at"])
+    record_audit(None, "channel_auto", site, f"Data kanal {site} diperbarui otomatis dari NVR: {', '.join(parts)}",
+                 {"before": before, "after": {"cap": site.channel_capacity, "cams": site.camera_count},
+                  "model": model})
+    return True
 
 
 def sync_camera(site, row, c, now):
@@ -462,26 +512,51 @@ def check_all(creds, poll=poll_nvr, workers=8):
     return summary
 
 
-def site_summary(site, capacity=None):
-    """Ringkasan untuk dashboard; None jika site bukan uji coba atau belum pernah dibaca."""
+def site_summary(site, capacity=None, now=None):
+    """Ringkasan untuk dashboard; None jika site bukan uji coba atau belum pernah dibaca.
+
+    total = kamera terpakai (kanal yang diisi kamera di NVR), capacity = kanal maksimal NVR,
+    empty = kanal kosong (tidak dihitung sebagai kamera mati).
+    """
     if not site.channel_check:
         return None
     poll = ChannelPoll.objects.filter(site=site).first()
     if poll is None:
         return None
+    now = now or timezone.now()
     rows = list(site.channels.all())
     alias = aliases(site)
     up = sum(1 for r in rows if r.online)
     down = [r for r in rows if not r.online]
+    cap = max(capacity or 0, len(rows))
     return {
         "ok": poll.ok,
         "error": poll.error,
+        "fresh": now - poll.checked_at <= FRESH_FOR,
         "checked_label": timezone.localtime(poll.checked_at).strftime("%H.%M"),
         "up": up,
         "total": len(rows),
-        "empty": max(0, (capacity or 0) - len(rows)),
+        "capacity": cap if capacity else None,
+        "empty": cap - len(rows) if capacity else 0,
         "down": [{"ch": r.channel, "name": alias.get(r.channel) or r.name, "detail": r.detail,
+                  "since": r.since.isoformat(),
                   "since_label": timezone.localtime(r.since).strftime("%d-%m %H.%M")} for r in down],
+    }
+
+
+def camera_issue(chan):
+    """{"down", "total", "text", "since"} jika ada kamera terpakai yang mati, selain itu None.
+
+    chan = hasil site_summary. Hanya dari hasil baca yang berhasil dan masih baru.
+    """
+    if not chan or not chan["ok"] or not chan["fresh"] or not chan["down"]:
+        return None
+    n, total = len(chan["down"]), chan["total"]
+    return {
+        "down": n, "total": total,
+        "text": f"{n} dari {total} kamera mati",
+        "since": min(d["since"] for d in chan["down"]),
+        "channels": ", ".join(f"CH{d['ch']}" + (f" {d['name']}" if d["name"] else "") for d in chan["down"]),
     }
 
 

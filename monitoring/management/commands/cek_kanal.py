@@ -12,11 +12,14 @@ Dijalankan otomatis tiap 5 menit oleh outlet23-kanal.timer. Akun NVR dibaca dari
 
 Setiap jalan juga mengisi otomatis data kamera site yang belum lengkap (NVR baru atau NVR yang
 offline sejak website dibuat) begitu NVR-nya online. Lihat monitoring/autofill.py.
+
+Setelah itu notifikasi Telegram kamera mati/pulih dikirim ke grup tim CMS23 jika bot sudah diatur
+(sudo outlet23-telegram). Lihat monitoring/notify.py.
 """
 
 from django.core.management.base import BaseCommand, CommandError
 
-from monitoring import autofill, channels
+from monitoring import autofill, channels, notify
 from monitoring.models import Site
 
 
@@ -73,6 +76,18 @@ class Command(BaseCommand):
             if not o["quiet"] or fill.state == fill.DONE:
                 self.stdout.write(f"Isi otomatis {site}: {fill.get_state_display()}"
                                   + (f" ({fill.last_error})" if fill.last_error else ""))
+        self._notify(o["quiet"])
+
+    def _notify(self, quiet):
+        try:
+            res = notify.run()
+        except Exception as e:  # notifikasi tidak boleh menggagalkan cek kanal
+            self.stderr.write(f"Notifikasi Telegram error: {e}")
+            return
+        for err in res.errors:
+            self.stderr.write(f"Notifikasi Telegram gagal: {err}")
+        if res.sent and not quiet:
+            self.stdout.write(f"Notifikasi Telegram terkirim: {res.sent} pesan")
 
     def _check(self, creds, quiet):
         for site, res in channels.check_all(creds):

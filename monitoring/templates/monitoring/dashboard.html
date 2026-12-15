@@ -43,6 +43,11 @@
     <span class="num on m"><span id="n-online">–</span><span class="muted" style="font-size:18px">/<span id="n-total">–</span></span></span>
     <span class="note m"><span id="pct">–</span>% web NVR merespons</span>
   </button>
+  <button type="button" class="card camcard" id="card-cam" data-filter="cam" aria-pressed="false">
+    <span class="lbl">KAMERA BERMASALAH</span>
+    <span class="num camn m" id="n-cam">–</span>
+    <span class="note" id="cam-note">NVR online, tetapi ada kamera terpakai yang mati</span>
+  </button>
   <button type="button" class="card" id="card-unknown" data-filter="unknown" aria-pressed="false">
     <span class="lbl">BELUM TERVERIFIKASI</span>
     <span class="num unk m" id="n-unknown">–</span>
@@ -80,6 +85,7 @@
         <button type="button" data-tab="offline" aria-pressed="false">Offline <b class="m" data-count="offline">–</b></button>
         <button type="button" data-tab="known" aria-pressed="false">Diketahui <b class="m" data-count="known">–</b></button>
         <button type="button" data-tab="online" aria-pressed="false">Online <b class="m" data-count="online">–</b></button>
+        <button type="button" data-tab="cam" aria-pressed="false">Kamera bermasalah <b class="m" data-count="cam">–</b></button>
         <button type="button" data-tab="unknown" aria-pressed="false">Belum terverifikasi <b class="m" data-count="unknown">–</b></button>
         <button type="button" data-tab="needs_check" aria-pressed="false">Perlu dicek <b class="m" data-count="needs_check">–</b></button>
         <button type="button" data-tab="not_installed" aria-pressed="false">Belum terpasang <b class="m" data-count="not_installed">–</b></button>

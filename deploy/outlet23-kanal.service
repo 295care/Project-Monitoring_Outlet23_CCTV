@@ -11,6 +11,8 @@ WorkingDirectory=/srv/outlet23
 EnvironmentFile=/etc/outlet23/outlet23.env
 # Akun lihat-saja NVR hanya dibaca layanan ini, bukan website.
 EnvironmentFile=-/etc/outlet23/nvr-monitor.env
+# Token bot Telegram (notifikasi kamera mati), dibuat dengan: sudo outlet23-telegram
+EnvironmentFile=-/etc/outlet23/telegram.env
 ExecStart=/srv/outlet23/.venv/bin/python /srv/outlet23/manage.py cek_kanal --quiet
 NoNewPrivileges=true
 PrivateTmp=true

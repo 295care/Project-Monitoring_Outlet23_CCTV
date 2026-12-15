@@ -16,7 +16,6 @@ Foto kamera tidak disimpan: foto diambil langsung dari NVR saat halaman kamera d
 jadi otomatis muncul begitu data kanal terisi.
 """
 
-import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
@@ -24,21 +23,12 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from . import channels
-from .models import CHANNEL_CHOICES, CameraFill, ChannelStatus, Site
+from .models import CameraFill, ChannelStatus, Site
 
 RETRY_MINUTES = (5, 10, 15, 30, 45)
 NEED_ACCOUNT_RETRY = timedelta(hours=12)
 
-# Model NVR Hikvision: DS-7608NI-K2 -> 8 kanal, DS-7732NI -> 32, DS-7104NI -> 4, DS-9616NI -> 16.
-_MODEL_CH = re.compile(r"^I?DS-[79]\d(\d{2})", re.I)
-
-
-def capacity_from_model(model):
-    m = _MODEL_CH.match((model or "").strip())
-    if not m:
-        return None
-    n = int(m.group(1))
-    return n if n in dict(CHANNEL_CHOICES) else None
+capacity_from_model = channels.capacity_from_model
 
 
 def incomplete_sites(qs=None):
@@ -103,13 +93,11 @@ def apply_result(site, fill, res, now=None, user=None, how="otomatis"):
         if not site.channel_check:
             site.channel_check = True
             site.save(update_fields=["channel_check", "updated_at"])
-        channels.save_result(site, res, now)
+        cap_before = site.channel_capacity
+        channels.save_result(site, res, now)  # juga mengisi kapasitas kanal dari model NVR
         extra = []
-        cap = capacity_from_model(res.model)
-        if site.channel_capacity is None and cap:
-            site.channel_capacity = cap
-            site.save(update_fields=["channel_capacity", "updated_at"])
-            extra.append(f"kapasitas {cap} kanal dari model {res.model}")
+        if site.channel_capacity != cap_before and site.channel_capacity:
+            extra.append(f"kapasitas {site.channel_capacity} kanal dari model {res.model}")
         up = sum(1 for c in res.channels if c.online)
         fill.state, fill.done_at, fill.next_try_at, fill.last_error = CameraFill.DONE, now, None, ""
         fill.save()

@@ -1,0 +1,4 @@
+<div class="seg" role="group" aria-label="Jenis riwayat" style="align-self:flex-start">
+  <a href="{% url 'history' %}?p={{ period.kind }}&d={{ period.start.isoformat }}" class="{% if tab == 'site' %}on{% endif %}"{% if tab == 'site' %} aria-current="page"{% endif %}>Offline &amp; maintenance site</a>
+  <a href="{% url 'history_cameras' %}?p={{ period.kind }}&d={{ period.start.isoformat }}" class="{% if tab == 'kamera' %}on{% endif %}"{% if tab == 'kamera' %} aria-current="page"{% endif %}>Riwayat kamera</a>
+</div>

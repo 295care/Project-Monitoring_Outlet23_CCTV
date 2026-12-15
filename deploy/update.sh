@@ -11,6 +11,7 @@ install -m 755 deploy/outlet23-manage /usr/local/bin/outlet23-manage
 install -m 755 deploy/update.sh /usr/local/bin/outlet23-update
 install -m 755 deploy/outlet23-nvr-monitor /usr/local/bin/outlet23-nvr-monitor
 install -m 755 deploy/outlet23-akun-monitor /usr/local/bin/outlet23-akun-monitor
+install -m 755 deploy/outlet23-telegram /usr/local/bin/outlet23-telegram
 install -m 755 deploy/outlet23-live /usr/local/bin/outlet23-live
 install -m 755 deploy/outlet23-nginx-default /usr/local/bin/outlet23-nginx-default
 echo "==> Memperbarui database"

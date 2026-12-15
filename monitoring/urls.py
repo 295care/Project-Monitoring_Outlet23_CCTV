@@ -20,6 +20,7 @@ urlpatterns = [
     path("kamera/<int:pk>/", views.site_cameras, name="site_cameras"),
     path("live/auth/", views.live_auth, name="live_auth"),
     path("history/", views.history, name="history"),
+    path("history/kamera/", views.history_cameras, name="history_cameras"),
     path("history/<int:pk>/", views.history_site, name="history_site"),
     path("sites/<int:pk>/tutup/", views.site_close, name="site_close"),
     path("sites/<int:pk>/pulihkan/", views.site_restore, name="site_restore"),

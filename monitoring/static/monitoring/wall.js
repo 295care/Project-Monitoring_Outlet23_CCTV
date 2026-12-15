@@ -2,7 +2,7 @@
   "use strict";
   var N = window.NOC, el = N.el;
   var $ = function (id) { return document.getElementById(id); };
-  var data = null, prevOff = null;
+  var data = null, prevOff = null, prevCam = null;
   function setNum(id, v) {
     var n = $(id), t = String(v);
     if (n.textContent !== t && n.textContent !== "–") { n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
@@ -39,6 +39,30 @@
     prevOff = nowOff;
     $("wall-table").hidden = off.length === 0;
     $("calm").hidden = off.length > 0;
+
+    // Kamera bermasalah: NVR online tetapi ada kamera terpakai yang mati.
+    var now = Date.now();
+    var cam = data.sites.filter(function (s) { return s.status === "online" && s.cam_issue; }).map(function (s) {
+      return { s: s, min: Math.max(0, Math.round((now - Date.parse(s.cam_issue.since)) / 60000)) };
+    }).sort(function (a, b) { return b.min - a.min || a.s.router - b.s.router; });
+    var nowCam = {};
+    var crows = $("cam-rows");
+    crows.replaceChildren.apply(crows, cam.map(function (x) {
+      var s = x.s, d = new Date(s.cam_issue.since);
+      nowCam[s.pk] = true;
+      return el("tr", prevCam && !prevCam[s.pk] ? { cls: "chg" } : null, [
+        el("th", { scope: "row", text: s.name }),
+        el("td", { cls: "m", text: String(s.router) }),
+        el("td", null, [el("span", { cls: "m", text: s.cam_issue.down + "/" + s.cam_issue.total }),
+          el("div", { cls: "cam-ch", text: s.cam_issue.channels })]),
+        el("td", { cls: "m", text: N.wibClock(d, false) }),
+        el("td", { cls: "m " + N.durClass(x.min, th), text: N.durText(x.min) })
+      ]);
+    }));
+    prevCam = nowCam;
+    $("cam-sec").hidden = cam.length === 0;
+    $("cam-line").hidden = cam.length === 0;
+    $("n-cam").textContent = String(cam.length);
     $("recovered-line").textContent = data.recovered.length
       ? "Pulih hari ini: " + data.recovered.slice(0, 4).map(function (x) { return x.name + " " + x.at_label; }).join(" · ")
       : "";

@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -430,13 +431,40 @@ def history(request):
         return resp
     peak = max([r.count for r in rows] + [1])
     mpeak = max([r.maint for r in rows] + [1])
+    cams = hist.camera_counts(period, now)
     for r in rows:
         r.bar = round(100 * r.count / peak)
         r.mbar = round(100 * r.maint / mpeak)
+        r.cams = cams.get(r.site.pk, 0)
     return render(request, "monitoring/history.html", {
         "nav": "history", "period": period, "kinds": hist.KINDS, "today": today,
         "running": period.is_running(today), "future": period.is_future(today),
         "rows": rows, "q": q, "sort": sort, "d": data, "recorder": hist.recorder_state(now),
+        "cam_minutes": settings.CAMERA_ALERT_MINUTES,
+        "next_disabled": period.next.is_future(today),
+    })
+
+
+@viewer_required
+def history_cameras(request):
+    """Riwayat kamera: per site, kamera mana yang mati, kapan, dan berapa lama."""
+    period, today = _period(request)
+    now = timezone.now()
+    q = request.GET.get("q", "").strip()
+    sort = request.GET.get("urut", "kamera")
+    sort = sort if sort in hist.CAM_SORTS else "kamera"
+    data = hist.camera_summary(period, now, q)
+    rows = sorted(data["rows"], key=hist.CAM_SORTS[sort])
+    if request.GET.get("csv") == "1":
+        resp = _csv_response(f"riwayat-kamera-{period.kind}-{period.start.isoformat()}.csv")
+        hist.write_camera_csv(resp, period, rows)
+        return resp
+    peak = max([r.cameras for r in rows] + [1])
+    for r in rows:
+        r.bar = round(100 * r.cameras / peak)
+    return render(request, "monitoring/history_cameras.html", {
+        "nav": "history", "period": period, "kinds": hist.KINDS, "today": today,
+        "running": period.is_running(today), "rows": rows, "q": q, "sort": sort, "d": data,
         "next_disabled": period.next.is_future(today),
     })
 
@@ -463,6 +491,7 @@ def history_site(request, pk):
         "nav": "history", "site": site, "period": period, "kinds": hist.KINDS,
         "running": period.is_running(today), "d": data, "timeline": timeline, "show": show,
         "current": current, "next_disabled": period.next.is_future(today),
+        "cam_minutes": settings.CAMERA_ALERT_MINUTES,
         "maint_form": MaintenanceForm(site=site) if not site.is_archived else None,
     })
 

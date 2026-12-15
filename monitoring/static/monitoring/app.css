@@ -599,3 +599,17 @@ a.fill-badge:hover { background: rgba(240,180,41,.12); }
 .snap-live-btn:hover { background: #1d6b45; border-color: #3ddc84; }
 .snap-live-btn:focus-visible { background: #1d6b45; border-color: #3ddc84; outline: 2px solid var(--link); outline-offset: 2px; }
 .snap.is-live .snap-live-btn { background: rgba(29, 107, 69, .92); border-color: #3ddc84; }
+
+/* Kamera bermasalah: NVR online, ada kamera terpakai yang mati (kuning). */
+.st-cam { display: inline-block; background: #3a2c0a; color: #ffd166; border: 1px solid #f0b429; border-radius: 3px; padding: 1px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+.num.camn { color: var(--text-2); }
+.cards > .card:not(.off) { flex-basis: 150px; }
+.card.camcard.hot { background: #2e2408; border-color: #f0b429; }
+.card.camcard.hot .num { color: #ffd166; } .card.camcard.hot .lbl, .card.camcard.hot .note { color: #f5d78e; }
+.tile.online.cam { background: #3a2c0a; color: #ffd166; border: 1px solid #f0b429; }
+.wall-on .c { font-size: 18px; color: #ffd166; margin-top: 2px; }
+.wall-sec { font-size: 18px; font-weight: 600; letter-spacing: .1em; color: #ffd166; margin: 22px 0 4px; }
+table.w.camw td, table.w.camw tbody th { color: #ffe7a6; }
+.w .cam-ch { font-size: 18px; color: #f5d78e; }
+/* Riwayat kamera */
+.cam-down { color: #ffd166; font-weight: 600; }

@@ -12,6 +12,7 @@ import io
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from reportlab.lib import colors
@@ -23,7 +24,7 @@ from reportlab.platypus import (
     KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
-from .history import MONTHS_LONG, events_in, fmt_duration, overlap
+from .history import MONTHS_LONG, camera_events_in, camera_rows, events_in, fmt_duration, overlap
 from .install import NEEDS_CHECK, NOT_INSTALLED, never_online_sites
 from .models import ChannelPoll, Maintenance, NvrRecord, OfflineNote, Site
 
@@ -232,6 +233,8 @@ def offline_report_data(period, now=None):
                       key=lambda st: (-st.downtime, -st.count))[:10],
         "partial": now < hi,
         "setup": setup,
+        "cams": sorted(camera_rows(camera_events_in(lo, hi, now), lo, hi, now).values(),
+                       key=lambda r: (-r.cameras, -r.duration, r.site.router_number)),
     }
 
 
@@ -303,6 +306,25 @@ def offline_report_pdf(period, generated_by, now=None):
         story.append(Spacer(1, 3))
         story.append(P("Tanda < pada Mulai offline: gangguan sudah berlangsung sebelum data tertua yang tersimpan.",
                        "note"))
+    # Kamera mati saat NVR online (dari pantau kamera per kanal)
+    cams = data["cams"]
+    story.append(P(f"Kamera mati saat NVR online ({sum(r.cameras for r in cams)} kamera di {len(cams)} site)", "h2"))
+    if cams:
+        rows = [["Site", "Kamera mati", "Kanal", "Kejadian", "Total durasi", "Masih mati"]]
+        extra = [("ALIGN", (3, 0), (4, -1), "RIGHT")]
+        for i, r in enumerate(cams, 1):
+            rows.append([P(_site_label(r.site)), str(r.cameras), P(r.channels_label), str(r.count),
+                         fmt_duration(r.duration), P(r.down_now_label or "—")])
+            if r.down_now:
+                extra += [("TEXTCOLOR", (5, i), (5, i), AMBER), ("BACKGROUND", (5, i), (5, i), AMBER_BG)]
+        story.append(_table(rows, [50 * mm, 20 * mm, width - 136 * mm, 18 * mm, 24 * mm, 24 * mm], extra=extra))
+        story.append(Spacer(1, 3))
+    else:
+        story.append(P("Tidak ada kamera mati pada periode ini.", "note"))
+    story.append(P(f"Hanya kamera yang mati paling tidak {settings.CAMERA_ALERT_MINUTES} menit di site yang dipantau "
+                   "per kanal. Kanal kosong di NVR tidak dihitung. Rincian per kamera ada di menu History, "
+                   "Riwayat kamera.", "note"))
+
     if data["setup"]:
         story.append(P(f"Belum pernah online sejak dipantau ({len(data['setup'])}), tidak dihitung", "h2"))
         rows = [["Site", "SN NVR", "Keterangan"]]
@@ -325,7 +347,7 @@ def offline_report_pdf(period, generated_by, now=None):
 
 
 STATUS_TEXT = {
-    "online": "Online", "offline": "Offline", "known": "Offline diketahui", "unknown": "Belum terverifikasi",
+    "online": "Online", "cam": "Online, kamera bermasalah", "offline": "Offline", "known": "Offline diketahui", "unknown": "Belum terverifikasi",
     NOT_INSTALLED: "Belum terpasang", NEEDS_CHECK: "Perlu dicek", "inactive": "Nonaktif",
 }
 
@@ -359,6 +381,13 @@ def live_statuses(sites, now=None):
             text += f": {site.inactive_reason}" if site.inactive_reason else ""
         elif code == "unknown":
             text += f": {reason}" if reason else ""
+        elif code == "online":
+            from . import channels
+
+            issue = channels.camera_issue(channels.site_summary(site, site.channel_capacity, now))
+            if issue:
+                code = "cam"
+                text = f"{STATUS_TEXT['cam']}: {issue['text']} ({issue['channels']})"
         out[site.pk] = {"code": code, "text": text}
     return snap, out
 
@@ -387,7 +416,7 @@ def nvr_rows(now=None):
 
 
 STATUS_COLOR = {
-    "online": GREEN, "offline": RED, "known": colors.HexColor("#3b4380"), "unknown": AMBER,
+    "online": GREEN, "cam": AMBER, "offline": RED, "known": colors.HexColor("#3b4380"), "unknown": AMBER,
     NEEDS_CHECK: AMBER, NOT_INSTALLED: MUTED, "inactive": MUTED,
 }
 
@@ -421,7 +450,7 @@ def nvr_list_pdf(generated_by, now=None):
         Spacer(1, 8),
         _kpis([
             (len(rows_data), "Total site", None),
-            (n("online"), "Online", GREEN),
+            (n("online") + n("cam"), "Online", GREEN),
             (n("offline"), "Offline (gangguan)", RED if n("offline") else GREEN),
             (n("known"), "Offline diketahui", None),
             (n(NEEDS_CHECK), "Perlu dicek", AMBER if n(NEEDS_CHECK) else None),
@@ -433,6 +462,7 @@ def nvr_list_pdf(generated_by, now=None):
             (len(no_sn), "SN belum diisi (terpasang)", AMBER if no_sn else GREEN),
             (cams, "Total kamera", None),
             (len(full), "Kanal hampir penuh", AMBER if full else GREEN),
+            (n("cam"), "Kamera bermasalah (NVR online)", AMBER if n("cam") else GREEN),
             (n("unknown"), "Belum terverifikasi", AMBER if n("unknown") else None),
             (n("inactive"), "Nonaktif", None),
         ], width),
@@ -462,6 +492,8 @@ def nvr_list_pdf(generated_by, now=None):
             extra += [("BACKGROUND", (7, i), (7, i), AMBER_BG), ("TEXTCOLOR", (7, i), (7, i), AMBER)]
         if r["state"] in ("offline",):
             extra.append(("BACKGROUND", (-1, i), (-1, i), RED_BG))
+        if r["state"] == "cam":
+            extra.append(("BACKGROUND", (-1, i), (-1, i), AMBER_BG))
         if r["state"] in ("inactive", NOT_INSTALLED):
             extra.append(("TEXTCOLOR", (0, i), (-2, i), MUTED))
     widths = [12, 16, 30, 23, 27, 10, 12, 9, 31, 28, 16, 16, 0]
@@ -470,7 +502,8 @@ def nvr_list_pdf(generated_by, now=None):
     story.append(_table(rows, widths, extra=extra))
     story.append(Spacer(1, 4))
     story.append(KeepTogether([P(
-        "Status saat dicek: Online = web NVR merespons. Offline = pernah online lalu tidak merespons, dengan lama "
+        "Status saat dicek: Online = web NVR merespons. Kamera bermasalah = NVR online, tetapi ada kamera terpakai "
+        "yang mati (kanal kosong tidak dihitung). Offline = pernah online lalu tidak merespons, dengan lama "
         "gangguannya. Offline diketahui = offline dengan alasan tercatat. Perlu dicek = belum pernah online sejak "
         "dipantau padahal SN sudah ada. Belum terpasang = belum pernah online sejak dipantau dan SN kosong, atau "
         "ditandai Admin. Belum terverifikasi = belum ada hasil pengecekan yang baru. "

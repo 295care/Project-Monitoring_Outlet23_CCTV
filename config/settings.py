@@ -207,6 +207,13 @@ DURATION_CRIT_MINUTES = env_int("DURATION_CRIT_MINUTES", 60)
 # Panel "Kanal NVR hampir penuh": tampil jika sisa kanal <= nilai ini.
 CHANNEL_NEAR_FULL_REMAINING = env_int("CHANNEL_NEAR_FULL_REMAINING", 0)
 
+# --- Kamera per kanal dan notifikasi Telegram -------------------------------------
+# Kamera dianggap mati (notifikasi dan History kamera) jika mati paling tidak selama ini.
+CAMERA_ALERT_MINUTES = env_int("CAMERA_ALERT_MINUTES", 10)
+# Alamat website untuk tautan di pesan Telegram, mis. https://cms23.example.com.
+# Kosong = memakai alamat pertama DJANGO_CSRF_TRUSTED_ORIGINS.
+PUBLIC_URL = (env("OUTLET23_PUBLIC_URL", "") or (CSRF_TRUSTED_ORIGINS[0] if CSRF_TRUSTED_ORIGINS else "")).rstrip("/")
+
 # Jaringan tujuan probe yang disetujui. Format: CIDR[@router_minimal], dipisah koma.
 # Contoh: "192.168.0.0/16, 172.16.0.0/16@156" artinya 172.16.x.x hanya untuk router >= 156.
 APPROVED_NETWORKS = env_list("APPROVED_NETWORKS", "192.168.0.0/16,172.16.0.0/16@156")

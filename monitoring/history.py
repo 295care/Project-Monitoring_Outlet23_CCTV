@@ -19,7 +19,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import status as st
-from .models import CameraRecord, Maintenance, NvrRecord, OfflineEvent, RecorderRun, Site
+from .models import CameraRecord, ChannelAlias, ChannelEvent, Maintenance, NvrRecord, OfflineEvent, RecorderRun, Site
 
 MIN_SAMPLES = 2  # kedipan satu sampel tidak dihitung, sama dengan panel Baru Pulih
 OVERLAP = timedelta(hours=1)
@@ -427,13 +427,150 @@ def site_detail(site, period, now):
         })
     timeline.sort(key=lambda t: t["at"], reverse=True)
     last_m = maint[0] if maint else None
+    cam_events = camera_events_in(lo, hi, now, [site])
+    cam = camera_rows(cam_events, lo, hi, now).get(site.pk)
     return {
+        "cam_events": cam_events, "cam": cam,
         "count": count, "prev_count": prev_count, "total_duration": fmt_duration(total) if total else "0 m",
         "longest": max(events, key=lambda e: overlap(e, lo, hi, now)) if events else None,
         "longest_label": fmt_duration(max((overlap(e, lo, hi, now) for e in events), default=None)),
         "availability": availability, "maint_total": len(maint), "last_maint": last_m,
         "bars": bars, "timeline": timeline,
     }
+
+
+# ---------------------------------------------------------------------------
+# Riwayat kamera (kamera mati per kanal, dari cek_kanal)
+# ---------------------------------------------------------------------------
+
+
+def camera_threshold():
+    return timedelta(minutes=settings.CAMERA_ALERT_MINUTES)
+
+
+def camera_events_in(lo, hi, now, sites=None):
+    """Kejadian kamera mati yang menyentuh periode, minimal CAMERA_ALERT_MINUTES (kedipan tidak dihitung)."""
+    qs = (ChannelEvent.objects.filter(started_at__lt=hi).exclude(ended_at__lt=lo)
+          .select_related("site").order_by("-started_at"))
+    if sites is not None:
+        qs = qs.filter(site__in=sites)
+    limit = camera_threshold()
+    events = [e for e in qs if e.duration(now) >= limit]
+    alias = {}
+    for a in ChannelAlias.objects.filter(site_id__in={e.site_id for e in events}):
+        alias[(a.site_id, a.channel)] = a.name
+    for e in events:
+        e.label = alias.get((e.site_id, e.channel)) or e.name
+        e.ch_label = f"CH{e.channel}" + (f" {e.label}" if e.label else "")
+        e.duration_label = fmt_duration(e.duration(now))
+    return events
+
+
+@dataclass
+class CamRow:
+    site: Site
+    count: int = 0
+    duration: timedelta = field(default_factory=timedelta)
+    longest: timedelta = field(default_factory=timedelta)
+    channels: dict = field(default_factory=dict)   # {kanal: label}
+    down_now: dict = field(default_factory=dict)   # kanal yang masih mati: {kanal: label}
+    last_at: datetime | None = None
+    events: list = field(default_factory=list)
+
+    @property
+    def cameras(self):
+        return len(self.channels)
+
+    @property
+    def channels_label(self):
+        return ", ".join(f"CH{ch}" + (f" {lbl}" if lbl else "") for ch, lbl in sorted(self.channels.items()))
+
+    @property
+    def down_now_label(self):
+        return ", ".join(f"CH{ch}" for ch in sorted(self.down_now))
+
+    @property
+    def duration_label(self):
+        return fmt_duration(self.duration) if self.duration else "—"
+
+    @property
+    def longest_label(self):
+        return fmt_duration(self.longest) if self.longest else "—"
+
+
+def camera_rows(events, lo, hi, now):
+    """{site_pk: CamRow} dari daftar kejadian kamera mati."""
+    rows = {}
+    for e in events:
+        row = rows.setdefault(e.site_id, CamRow(e.site))
+        part = overlap(e, lo, hi, now)
+        row.duration += part
+        row.longest = max(row.longest, part)
+        row.channels[e.channel] = e.label
+        if e.started_at >= lo:
+            row.count += 1
+        if e.ended_at is None:
+            row.down_now[e.channel] = e.label
+        if row.last_at is None or e.started_at > row.last_at:
+            row.last_at = e.started_at
+        row.events.append(e)
+    return rows
+
+
+CAM_SORTS = {
+    "kamera": lambda r: (-r.cameras, -r.duration.total_seconds(), r.site.router_number),
+    "kejadian": lambda r: (-r.count, -r.duration.total_seconds(), r.site.router_number),
+    "durasi": lambda r: (-r.duration.total_seconds(), -r.cameras, r.site.router_number),
+    "router": lambda r: r.site.router_number,
+}
+
+
+def camera_summary(period, now, q=""):
+    lo, hi = period.bounds()
+    events = camera_events_in(lo, hi, now)
+    rows = list(camera_rows(events, lo, hi, now).values())
+    plo, phi = period.prev.bounds()
+    prev = [e for e in ChannelEvent.objects.filter(started_at__gte=plo, started_at__lt=phi)
+            if e.duration(now) >= camera_threshold()]
+    total = sum((r.duration for r in rows), timedelta())
+    shown = rows
+    if q:
+        ql = q.lower()
+        shown = [r for r in rows if ql in r.site.name.lower() or ql in r.site.site_id.lower()
+                 or (q.isdigit() and r.site.router_number == int(q))]
+    return {
+        "rows": shown,
+        "total_count": sum(r.count for r in rows),
+        "cameras": sum(r.cameras for r in rows),
+        "sites": len(rows),
+        "down_now": sum(len(r.down_now) for r in rows),
+        "down_now_sites": sum(1 for r in rows if r.down_now),
+        "total_duration": fmt_duration(total) if total else "0 m",
+        "prev_count": len(prev),
+        "threshold": settings.CAMERA_ALERT_MINUTES,
+        "events": [e for e in events if e.site_id in {r.site.pk for r in shown}] if q else events,
+    }
+
+
+def camera_counts(period, now):
+    """{site_pk: jumlah kamera berbeda yang mati di periode} untuk kolom History site."""
+    lo, hi = period.bounds()
+    return {pk: r.cameras for pk, r in camera_rows(camera_events_in(lo, hi, now), lo, hi, now).items()}
+
+
+def write_camera_csv(response, period, rows):
+    w = csv.writer(response)
+    w.writerow(["Periode", period.label])
+    w.writerow([f"Kamera mati minimal {settings.CAMERA_ALERT_MINUTES} menit, NVR online"])
+    w.writerow([])
+    w.writerow(["ID site", "Outlet", "Router", "Kanal", "Nama kamera", "Mulai mati", "Pulih", "Durasi (menit)",
+                "Keterangan"])
+    now = timezone.now()
+    for r in rows:
+        for e in sorted(r.events, key=lambda e: (e.started_at, e.channel)):
+            w.writerow([r.site.site_id, r.site.name, r.site.router_number, e.channel, e.label,
+                        _local(e.started_at), _local(e.ended_at) if e.ended_at else "masih mati",
+                        int(e.duration(now).total_seconds() // 60), e.detail])
 
 
 def recorder_state(now):

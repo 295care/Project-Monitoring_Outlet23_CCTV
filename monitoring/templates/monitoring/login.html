@@ -2,11 +2,15 @@
 {% block title %}Masuk{% endblock %}
 {% block header %}{% endblock %}
 {% block content %}
+{% include "monitoring/_theme_btn.html" with login=True %}
 <form method="post" class="login f" aria-labelledby="lt">
   {% csrf_token %}
+  <div class="login-brand">
+    {% include "monitoring/_logo.html" %}
+    <div><strong>MONITORING CCTV 23</strong><span class="muted small">CMS Outlet 23</span></div>
+  </div>
   <div>
-    <div class="cap">Monitoring CCTV 23 · CMS Outlet 23</div>
-    <h1 id="lt" style="margin-top:6px">Masuk</h1>
+    <h1 id="lt">Masuk</h1>
     <p class="sub">Gunakan akun pribadi Anda. Akun dibuat oleh admin.</p>
   </div>
   {% if form.non_field_errors %}<ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% elif form.errors %}<ul class="errorlist"><li>Username atau password salah.</li></ul>{% endif %}

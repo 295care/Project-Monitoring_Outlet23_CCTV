@@ -46,6 +46,19 @@ def status_api(request):
     return JsonResponse(dashboard_payload(user=request.user))
 
 
+@require_POST
+@viewer_required
+def theme_api(request):
+    """Simpan pilihan mode terang/gelap untuk akun ini."""
+    theme = request.POST.get("theme", "")
+    if theme not in ("", "light", "dark"):
+        return JsonResponse({"ok": False}, status=400)
+    sec = UserSecurity.for_user(request.user)
+    sec.theme = theme
+    sec.save(update_fields=["theme"])
+    return JsonResponse({"ok": True, "theme": theme})
+
+
 # --- Catatan offline (Operator, Admin) -----------------------------------------
 
 

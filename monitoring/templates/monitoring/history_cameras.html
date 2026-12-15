@@ -28,7 +28,7 @@
   <form method="get" class="toolbar">
     <input type="hidden" name="p" value="{{ period.kind }}"><input type="hidden" name="d" value="{{ period.start.isoformat }}">
     <div class="search" style="max-width:360px">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8d9bad" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
       <input type="search" name="q" value="{{ q }}" placeholder="Cari outlet, ID site, atau router" aria-label="Cari outlet, ID site, atau router">
     </div>
     <div class="filters">
@@ -53,7 +53,7 @@
           <th scope="row"><a href="{% url 'history_site' r.site.pk %}?p={{ period.kind }}&d={{ period.start.isoformat }}#kamera">{{ r.site.name|default:"(tanpa nama)" }}</a>
             <div class="m tiny muted" style="font-weight:400">{{ r.site.site_id }}</div></th>
           <td class="m">{{ r.site.router_number }}</td>
-          <td class="nowrap"><span class="hbar" style="width:{{ r.bar }}px;background:#f0b429"></span><span class="m cam-down">{{ r.cameras }} kamera</span>
+          <td class="nowrap"><span class="hbar" style="width:{{ r.bar }}px;background:var(--amber)"></span><span class="m cam-down">{{ r.cameras }} kamera</span>
             {% if r.down_now %}<div class="tiny cam-down">masih mati: {{ r.down_now_label }}</div>{% endif %}</td>
           <td class="small">{{ r.channels_label }}</td>
           <td class="m">{{ r.count }}×</td>

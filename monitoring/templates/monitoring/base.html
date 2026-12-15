@@ -1,5 +1,5 @@
 {% load static assets %}<!doctype html>
-<html lang="id">
+<html lang="id" data-theme="dark" data-pref="{% block themepref %}{% if user.is_authenticated %}{{ user_theme|default:'auto' }}{% endif %}{% endblock %}"{% if user.is_authenticated %} data-theme-url="{% url 'theme_api' %}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,16 +8,21 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% asset 'monitoring/app.css' %}">
+<script>/* Pasang tema sebelum halaman tampil, supaya tidak berkedip. */
+(function () { var r = document.documentElement, p = r.dataset.pref, t;
+  if (!p) { try { p = localStorage.getItem("cms-theme"); } catch (e) {} r.dataset.pref = p = (p === "light" || p === "dark") ? p : "auto"; }
+  t = p === "auto" ? (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : p;
+  r.dataset.theme = t; })();</script>
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
 {% block header %}
 <header class="hdr" id="hdr">
   <div class="hdr-in">
-    <div class="brand">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e2e8f0" stroke-width="1.8" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="1"></rect><path d="M16 10l6-3v10l-6-3"></path></svg>
+    <a class="brand" href="{% url 'dashboard' %}" aria-label="Monitoring CCTV 23, ke Dashboard">
+      {% include "monitoring/_logo.html" %}
       <strong>MONITORING CCTV 23</strong>
       <span class="muted small">CMS Outlet 23</span>
-    </div>
+    </a>
     {% block hdrstatus %}{% endblock %}
     <button type="button" class="hamb" id="hamb" aria-controls="hdr-menu" aria-expanded="false" aria-label="Buka menu">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -38,6 +43,7 @@
     </span>
     {% endif %}
     </div>
+    {% include "monitoring/_theme_btn.html" %}
   </div>
 </header>
 {% endblock %}
@@ -46,6 +52,7 @@
   {% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}" role="status">{{ m }}</li>{% endfor %}</ul>{% endif %}
   {% block content %}{% endblock %}
 </main>
+<script src="{% asset 'monitoring/theme.js' %}"></script>
 <script src="{% asset 'monitoring/menu.js' %}"></script>
 <script src="{% asset 'monitoring/modal.js' %}"></script>
 <script src="{% asset 'monitoring/password.js' %}"></script>

@@ -231,7 +231,7 @@
     var ns = "http://www.w3.org/2000/svg";
     var svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", "11"); svg.setAttribute("height", "11");
-    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "#d4e6ff"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "currentColor"); svg.setAttribute("aria-hidden", "true");
     var path = document.createElementNS(ns, "path");
     path.setAttribute("d", "M6 4l14 8-14 8z");
     svg.appendChild(path);
@@ -339,7 +339,9 @@
 
     var tiles = $("tiles");
     tiles.replaceChildren.apply(tiles, scope.slice().sort(function (a, b) { return a.router - b.router; }).map(function (s) {
-      return el("div", { cls: "tile " + s.status + (s.cam_issue ? " cam" : "") + (changed(s) ? " chg" : ""), title: s.name + " · router " + s.router + " · " + (s.cam_issue ? "Kamera bermasalah: " + s.cam_issue.text : (s.note ? s.note.reason : s.reason)) }, [
+      // Ubin bisa diklik: Operator/Admin ke detail site, Viewer ke halaman kamera hanya-lihat.
+      var href = siteUrl(s) || camUrl(s);
+      return el(href ? "a" : "div", { cls: "tile " + s.status + (s.cam_issue ? " cam" : "") + (changed(s) ? " chg" : ""), href: href, title: s.name + " · router " + s.router + " · " + (s.cam_issue ? "Kamera bermasalah: " + s.cam_issue.text : (s.note ? s.note.reason : s.reason)) + (href ? " · klik untuk buka detail" : "") }, [
         el("b", { cls: "m", text: String(s.router) }), el("span", { text: s.name })
       ]);
     }));
@@ -355,11 +357,11 @@
     rec.replaceChildren.apply(rec, data.recovered.length ? data.recovered.map(function (x) {
       return el("li", null, [
         el("span", { style: "font-weight:500" }, [x.name + " ", el("span", { cls: "m muted small", text: "R" + x.router })]),
-        el("span", { cls: "m", style: "color:#4fd18b", text: x.at_label }),
+        el("span", { cls: "m", style: "color:var(--green)", text: x.at_label }),
         el("span", { cls: "full" }, ["Gangguan ", el("span", { cls: "m", text: N.durText(x.duration_min) }),
           " · mulai ", el("span", { cls: "m", text: x.from_label }),
           x.sn ? " · SN " : "", x.sn ? el("span", { cls: "m", text: x.sn }) : null,
-          x.note_closed ? el("div", { cls: "tiny", style: "color:#c7cffd", text: "Catatan offline ditutup otomatis" }) : null])
+          x.note_closed ? el("div", { cls: "tiny", style: "color:var(--known-text)", text: "Catatan offline ditutup otomatis" }) : null])
       ]);
     }) : [el("li", { cls: "muted small", text: "Belum ada outlet yang pulih hari ini." })]);
 

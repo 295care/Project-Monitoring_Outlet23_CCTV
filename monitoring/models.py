@@ -484,6 +484,8 @@ class UserSecurity(models.Model):
     must_change_password = models.BooleanField(default=False)
     failed_logins = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
+    # Tampilan: "" = ikut pengaturan laptop/HP, "light" = terang, "dark" = gelap.
+    theme = models.CharField(max_length=5, blank=True, default="", choices=[("", "Ikut perangkat"), ("light", "Terang"), ("dark", "Gelap")])
 
     def is_locked(self, now=None):
         return bool(self.locked_until and self.locked_until > (now or timezone.now()))

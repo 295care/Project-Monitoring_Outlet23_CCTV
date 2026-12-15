@@ -31,7 +31,7 @@
 <div class="box">
   <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
     <h2 class="panel-title">Offline per {% if period.kind == "hari" %}jam{% else %}hari{% endif %} · {{ period.label }}</h2>
-    <span class="legend"><span><i class="sw" style="background:var(--red-hi)"></i>jumlah offline</span><span><i class="sw" style="background:#4a1a20"></i>lama offline ({% if period.kind == "hari" %}% jam{% else %}% hari{% endif %})</span><span><i class="sw" style="background:#7fa8ff;border-radius:50%"></i>ada maintenance</span></span>
+    <span class="legend"><span><i class="sw" style="background:var(--red-hi)"></i>jumlah offline</span><span><i class="sw" style="background:var(--down-bg)"></i>lama offline ({% if period.kind == "hari" %}% jam{% else %}% hari{% endif %})</span><span><i class="sw" style="background:var(--accent-dot);border-radius:50%"></i>ada maintenance</span></span>
   </div>
   <div class="chart" role="img" aria-label="Grafik jumlah offline">
     {% for b in d.bars %}<div class="col{% if b.future %} future{% endif %}" title="{{ b.label }}: {{ b.count }}× offline{% if b.duration %}, {{ b.duration }}{% endif %}{% if b.maint %}, ada maintenance{% endif %}">

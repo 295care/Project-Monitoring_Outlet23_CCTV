@@ -49,7 +49,7 @@
             </td>
             <td class="m small">{{ r.uses }} site</td>
             <td>
-              <span class="small" style="color:{% if r.is_active %}#4fd18b{% else %}#8d9bad{% endif %}">{% if r.is_locked %}Aktif · wajib{% elif r.is_active %}Aktif{% else %}Nonaktif{% endif %}</span>
+              <span class="small" style="color:{% if r.is_active %}var(--green){% else %}var(--muted){% endif %}">{% if r.is_locked %}Aktif · wajib{% elif r.is_active %}Aktif{% else %}Nonaktif{% endif %}</span>
               {% if not r.is_locked %}
               <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.pk }}">
                 <button class="btn small" name="action" value="active">{% if r.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>

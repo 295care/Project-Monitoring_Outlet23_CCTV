@@ -28,35 +28,30 @@
 </div>
 
 <div class="cards" aria-label="Filter status">
-  <button type="button" class="card off" id="card-offline" data-filter="offline" aria-pressed="false">
+  <button type="button" class="card off" id="card-offline" title="Web NVR gagal merespons dan belum ada alasan" data-filter="offline" aria-pressed="false">
     <span class="lbl">OFFLINE</span>
     <span class="num m" id="n-offline">–</span>
-    <span class="note" id="off-note">Web NVR gagal merespons dan belum ada alasan</span>
   </button>
-  <button type="button" class="card known" id="card-known" data-filter="known" aria-pressed="false">
+  <button type="button" class="card known" id="card-known" title="Offline dengan alasan tercatat, tidak dihitung gangguan" data-filter="known" aria-pressed="false">
     <span class="lbl">OFFLINE DIKETAHUI</span>
     <span class="num m" id="n-known">–</span>
-    <span class="note">Ada alasan tercatat, tidak dihitung gangguan</span>
   </button>
-  <button type="button" class="card" id="card-online" data-filter="online" aria-pressed="false">
+  <button type="button" class="card" id="card-online" title="Web NVR merespons" data-filter="online" aria-pressed="false">
     <span class="lbl">ONLINE</span>
     <span class="num on m"><span id="n-online">–</span><span class="muted" style="font-size:18px">/<span id="n-total">–</span></span></span>
-    <span class="note m"><span id="pct">–</span>% web NVR merespons</span>
+    <span class="note m"><span id="pct">–</span>% online</span>
   </button>
-  <button type="button" class="card camcard" id="card-cam" data-filter="cam" aria-pressed="false">
+  <button type="button" class="card camcard" id="card-cam" title="NVR online, tetapi ada kamera terpakai yang mati" data-filter="cam" aria-pressed="false">
     <span class="lbl">KAMERA BERMASALAH</span>
     <span class="num camn m" id="n-cam">–</span>
-    <span class="note" id="cam-note">NVR online, tetapi ada kamera terpakai yang mati</span>
   </button>
-  <button type="button" class="card" id="card-unknown" data-filter="unknown" aria-pressed="false">
+  <button type="button" class="card" id="card-unknown" title="Tidak ada data, data kedaluwarsa, atau pengecekan gagal" data-filter="unknown" aria-pressed="false">
     <span class="lbl">BELUM TERVERIFIKASI</span>
     <span class="num unk m" id="n-unknown">–</span>
-    <span class="note">Tidak ada data, kedaluwarsa, atau pengecekan gagal</span>
   </button>
-  <button type="button" class="card setup" id="card-not_installed" data-filter="not_installed" aria-pressed="false">
+  <button type="button" class="card setup" id="card-not_installed" title="Belum pernah online sejak dipantau, tidak dihitung gangguan" data-filter="not_installed" aria-pressed="false">
     <span class="lbl">BELUM TERPASANG</span>
     <span class="num new m" id="n-not_installed">–</span>
-    <span class="note" id="setup-note">Belum pernah online sejak dipantau, tidak dihitung gangguan</span>
   </button>
 </div>
 

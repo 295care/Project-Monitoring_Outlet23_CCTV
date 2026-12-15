@@ -292,10 +292,11 @@
     setNum("n-cam", c.cam || 0);
     $("card-cam").classList.toggle("hot", (c.cam || 0) > 0);
     setNum("n-not_installed", c.not_installed || 0);
-    $("setup-note").textContent = (c.needs_check ? c.needs_check + " site lain perlu dicek · " : "") + "belum pernah online sejak dipantau, tidak dihitung gangguan";
+    // Penjelasan kartu hanya di tooltip (arahkan kursor), supaya kartu ringkas.
+    $("card-not_installed").title = (c.needs_check ? c.needs_check + " site lain perlu dicek · " : "") + "Belum pernah online sejak dipantau, tidak dihitung gangguan";
     $("pct").textContent = String(c.online_pct).replace(".", ",");
     $("card-offline").classList.toggle("hot", c.offline > 0);
-    $("off-note").textContent = c.offline > 0 ? "Web NVR gagal merespons dan belum ada alasan" : "Tidak ada gangguan tanpa alasan";
+    $("card-offline").title = c.offline > 0 ? "Web NVR gagal merespons dan belum ada alasan" : "Tidak ada gangguan tanpa alasan";
     $("hdr").classList.toggle("alarm", c.offline > 0);
     $("hdr-alarm").hidden = c.offline === 0;
     $("hdr-alarm").textContent = c.offline + " GANGGUAN AKTIF";

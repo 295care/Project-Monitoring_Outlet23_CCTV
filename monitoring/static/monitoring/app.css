@@ -766,3 +766,13 @@ html[data-theme="light"] .snap.off { background: repeating-linear-gradient(135de
   .theme-btn { width: 40px; height: 40px; }
 }
 @media (max-width: 760px) { .hamb { order: 2; } .brand-logo, .brand-logo img { height: 28px; } }
+
+/* Login ulang NVR (gagal baca karena login akun monitor ditolak) dan akun sementara */
+.relogin { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.relogin form { margin: 0; }
+.temp-login { margin-top: 10px; padding: 8px 12px; border: 1px solid rgba(240,180,41,.45); border-left: 3px solid var(--amber); border-radius: 4px; background: rgba(240,180,41,.08); font-size: 13px; }
+.temp-login .tiny { margin-top: 2px; color: var(--text-2); }
+.temp-badge { display: inline-block; margin-top: 3px; font-size: 10.5px; color: var(--amber); border: 1px solid rgba(240,180,41,.4); border-radius: 9px; padding: 0 7px; }
+a.relogin-link { display: inline-block; margin-top: 4px; font-size: 12px; color: var(--link); }
+.msgs li.warning { background: #2a2110; border-color: #6b5320; color: #f3dca5; }
+html[data-theme="light"] .msgs li.warning { background: #fff6e0; border-color: #e5c36b; color: #6b4a00; }

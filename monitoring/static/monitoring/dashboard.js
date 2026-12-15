@@ -156,7 +156,13 @@
   }
 
   function chanCell(c, url, name) {
-    if (!c.ok) return el("td", null, [el("span", { cls: "m warn small", text: "gagal baca" }), el("div", { cls: "tiny muted", text: c.error })]);
+    if (!c.ok) {
+      var fail = [el("span", { cls: "m warn small", text: "gagal baca" }), el("div", { cls: "tiny muted", text: c.error })];
+      // Login ditolak NVR (mis. NVR baru diganti, akun monitor belum ada): Admin bisa login ulang.
+      var su = data.can_admin && c.login_failed ? siteUrlFor(url) : null;
+      if (su) fail.push(el("a", { cls: "relogin-link", href: su + "#login-nvr", title: "Isi username dan password NVR untuk " + name, text: "Login ulang NVR" }));
+      return el("td", null, fail);
+    }
     var bar = el("span", { cls: "bar" });
     for (var i = 0; i < c.up; i++) bar.appendChild(el("i"));
     for (var j = 0; j < c.down.length; j++) bar.appendChild(el("i", { cls: "d" }));
@@ -171,11 +177,17 @@
       el("div", { cls: "tiny muted", text: capText }),
       el("div", { cls: "tiny " + (c.down.length ? "warn" : "muted"), text: note })
     ];
+    if (c.temp_user) kids.push(el("span", { cls: "temp-badge", text: "akun sementara " + c.temp_user, title: "Dibaca memakai akun sementara karena akun monitor belum bisa dipakai di NVR ini" }));
     if (url) {
       kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat foto kamera"]));
       return el("td", null, [el("a", { cls: "chan-link", href: url, title: "Buka foto dan status kamera " + name }, kids)]);
     }
     return el("td", null, kids);
+  }
+
+  // Alamat detail site dari tautan kamera (".../?dari=dashboard#kamera" -> ".../?dari=dashboard").
+  function siteUrlFor(camLink) {
+    return camLink && camLink.indexOf("#kamera") > 0 ? camLink.split("#")[0] : null;
   }
 
   // Foto kamera: Operator/Admin ke detail site, Viewer ke halaman kamera hanya-lihat.

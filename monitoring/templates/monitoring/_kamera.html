@@ -22,6 +22,22 @@
     <p class="small muted" style="margin:10px 0 0">Belum pernah dibaca.{% if can_edit %} Pastikan akun <span class="m">monitor</span> sudah dibuat di NVR dan diatur di server (<span class="m">sudo outlet23-nvr-monitor</span>).{% endif %}</p>
   {% elif not chan_poll.ok %}
     <p class="small warn" style="margin:10px 0 0">Gagal membaca NVR: {{ chan_poll.error }}{% if chan_poll.retry_after %}. Dicoba lagi setelah {{ chan_poll.retry_after|date:"H.i" }} supaya IP server tidak dikunci NVR.{% endif %}</p>
+    {% if can_edit and user_is_admin and login_failed and not site.is_archived %}
+    <div class="relogin"><button type="button" class="btn small primary" data-dialog="login-nvr">Login ulang NVR</button>
+      <span class="tiny muted">Misalnya NVR baru diganti dan akun monitor belum dibuat: isi username dan password NVR (mis. admin).</span></div>
+    {% endif %}
+  {% endif %}
+  {% if temp_login %}
+  <div class="temp-login" role="note">
+    <b>Memakai akun sementara</b> <span class="m">{{ temp_login.username }}</span>{% if can_edit %} · diisi {{ temp_login.created_by.get_username|default:"—" }} {{ temp_login.created_at|date:"d M H.i" }} WIB{% endif %}
+    <div class="tiny">Akun monitor belum bisa dipakai di NVR ini. Akun monitor dicoba lagi tiap 6 jam; begitu bisa login, akun sementara dihapus otomatis. Live video tetap memakai akun monitor.</div>
+    {% if can_edit and user_is_admin and not site.is_archived %}
+    <div class="relogin">
+      <button type="button" class="btn small" data-dialog="login-nvr">Coba buat akun monitor lagi</button>
+      <form method="post" action="{% url 'site_nvr_login' site.pk %}">{% csrf_token %}<input type="hidden" name="action" value="hapus-sementara"><button class="btn small danger" type="submit">Hapus akun sementara</button></form>
+    </div>
+    {% endif %}
+  </div>
   {% endif %}
   {% if chan_rows or chan_empty %}
   <div class="chan-grid">

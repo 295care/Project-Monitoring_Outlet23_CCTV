@@ -501,15 +501,26 @@ def check_all(creds, poll=poll_nvr, workers=8):
         if p and p.retry_after and p.retry_after > now:
             continue
         sites.append(site)
+    from . import nvr_login
+
+    # Akun yang dicoba per site: akun monitor, atau akun sementara dari "Login ulang NVR".
+    logins = {s.pk: nvr_login.plan(s, creds, now) for s in sites}
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(sites) or 1))) as ex:
         plans = {s.pk: info_plan(s, now) for s in sites}
         results = list(ex.map(
-            lambda s: poll(s.probe_target, creds, skip_info=plans[s.pk][0], info_path=plans[s.pk][1]), sites))
+            lambda s: nvr_login.poll_plan(s.probe_target, logins[s.pk], poll,
+                                          skip_info=plans[s.pk][0], info_path=plans[s.pk][1]), sites))
     summary = []
-    for site, res in zip(sites, results):
+    for site, (kind, res, tried) in zip(sites, results):
+        res = nvr_login.settle(site, kind, res, tried, now)
         save_result(site, res)
         summary.append((site, res))
     return summary
+
+
+def login_failed(poll):
+    """True kalau pembacaan terakhir gagal karena login ditolak NVR (perlu Login ulang NVR)."""
+    return bool(poll and not poll.ok and poll.retry_after is not None)
 
 
 def site_summary(site, capacity=None, now=None):
@@ -518,11 +529,14 @@ def site_summary(site, capacity=None, now=None):
     total = kamera terpakai (kanal yang diisi kamera di NVR), capacity = kanal maksimal NVR,
     empty = kanal kosong (tidak dihitung sebagai kamera mati).
     """
+    from .models import NvrTempLogin
+
     if not site.channel_check:
         return None
     poll = ChannelPoll.objects.filter(site=site).first()
     if poll is None:
         return None
+    temp = NvrTempLogin.objects.filter(site=site).values_list("username", flat=True).first()
     now = now or timezone.now()
     rows = list(site.channels.all())
     alias = aliases(site)
@@ -532,6 +546,8 @@ def site_summary(site, capacity=None, now=None):
     return {
         "ok": poll.ok,
         "error": poll.error,
+        "login_failed": login_failed(poll),
+        "temp_user": temp or "",
         "fresh": now - poll.checked_at <= FRESH_FOR,
         "checked_label": timezone.localtime(poll.checked_at).strftime("%H.%M"),
         "up": up,

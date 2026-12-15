@@ -16,6 +16,7 @@ urlpatterns = [
     path("sites/<int:pk>/ganti-nvr/", views.site_swap_nvr, name="site_swap_nvr"),
     path("sites/<int:pk>/maintenance/", views.site_maintenance, name="site_maintenance"),
     path("sites/<int:pk>/ambil-data-kamera/", views.site_camera_fill, name="site_camera_fill"),
+    path("sites/<int:pk>/login-nvr/", views.site_nvr_login, name="site_nvr_login"),
     path("sites/<int:pk>/nama-kanal/", views.site_channel_names, name="site_channel_names"),
     path("sites/<int:pk>/kanal/<int:ch>/foto.jpg", views.site_channel_snapshot, name="site_channel_snapshot"),
     path("kamera/<int:pk>/", views.site_cameras, name="site_cameras"),

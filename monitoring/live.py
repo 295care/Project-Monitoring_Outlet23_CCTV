@@ -71,6 +71,21 @@ def site_channels(site):
     return sorted(n for n in nums if 1 <= n <= MAX_CHANNEL)
 
 
+RELAY_MIN_CHANNELS = 16
+
+
+def relay_channels(site):
+    """Kanal yang didaftarkan di relay: minimal 1-16 untuk tiap site.
+
+    Relay hanya membuka kamera saat ditonton, jadi kanal ekstra tidak membebani apa pun. Dengan begitu
+    kanal baru (mis. setelah ganti NVR 4 kanal ke 8 kanal) langsung bisa diputar tanpa membuat ulang
+    konfigurasi relay. Siapa yang boleh menonton tetap dibatasi allowed() per kanal yang dikenal.
+    """
+    known = site_channels(site)
+    top = max([RELAY_MIN_CHANNELS] + known)
+    return list(range(1, min(top, MAX_CHANNEL) + 1))
+
+
 def rtsp_url(site, channel, creds):
     user, pw = quote(creds[0], safe=""), quote(creds[1], safe="")
     # Sub-stream (x02): ringan untuk upload internet outlet.
@@ -103,7 +118,7 @@ def build_config(creds):
     ]
     count = 0
     for site in video_sites():
-        for ch in site_channels(site):
+        for ch in relay_channels(site):
             src = sdk_source(site, ch) if site.live_sdk else rtsp_url(site, ch, creds)
             lines.append(f"  {stream_name(site, ch)}: {json.dumps(src)}")
             count += 1

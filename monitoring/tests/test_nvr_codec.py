@@ -125,3 +125,25 @@ class LiveSemuaTests(TestCase):
             s.refresh_from_db()
         self.assertEqual((a.live_port, b.live_port, c.live_port), (5601, 5642, None))
         self.assertIn("2 site", out.getvalue())
+
+
+class ReloginCodecTests(TestCase):
+    def test_fix_codec_summary_and_audit(self):
+        from monitoring import nvr_login
+        from monitoring.models import AuditLog
+        site = Site.objects.create(site_id="S23-142", name="Tabanan", router_number=142, nvr_host="h142",
+                                   probe_target="1.2.3.4:4022", channel_capacity=8)
+        res = nvr_codec.NvrResult(True, rows=[nvr_codec.ChannelResult(502, "H.265", "H.264", changed=True),
+                                              nvr_codec.ChannelResult(102, "H.264", "H.264")])
+        text = nvr_login.fix_codec(site, None, "admin", "x", fix=lambda *a, **k: res)
+        self.assertEqual(text, "1 sub-stream diubah ke H.264")
+        self.assertTrue(AuditLog.objects.filter(site=site, action="stream_codec").exists())
+
+    def test_fix_codec_never_raises(self):
+        from monitoring import nvr_login
+        site = Site.objects.create(site_id="S23-143", name="X", router_number=143, nvr_host="h143",
+                                   probe_target="1.2.3.4:4023", channel_capacity=4)
+
+        def boom(*a, **k):
+            raise OSError("putus")
+        self.assertIn("belum diubah", nvr_login.fix_codec(site, None, "admin", "x", fix=boom))

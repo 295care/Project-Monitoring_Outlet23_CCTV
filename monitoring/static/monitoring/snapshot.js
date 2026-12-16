@@ -165,6 +165,8 @@
     });
     box.addEventListener("close", function () {
       stopLive();
+      // Live Grid yang jalan otomatis disambung lagi setelah jendela foto ditutup.
+      if (gridAuto && !document.hidden) setTimeout(autoGrid, 0);
       if (hdUrl) { URL.revokeObjectURL(hdUrl); hdUrl = null; }
       box.querySelector("img").removeAttribute("src");
     });
@@ -210,10 +212,10 @@
           hdUrl = url;
           box.querySelector("img").src = url;
           if (old) URL.revokeObjectURL(old);
-          state.textContent = "Resolusi penuh · " + hhmmss(new Date());
+          if (!live) state.textContent = "Resolusi penuh · " + hhmmss(new Date());
         });
       })
-      .catch(function () { if (want === cur) state.textContent = force ? "Gagal memuat, coba lagi" : "Menampilkan foto kecil (resolusi penuh tidak tersedia)"; });
+      .catch(function () { if (want === cur && !live) state.textContent = force ? "Gagal memuat, coba lagi" : "Menampilkan foto kecil (resolusi penuh tidak tersedia)"; });
   }
 
   function mmss(n) { return Math.floor(n / 60) + ":" + (n % 60 < 10 ? "0" : "") + (n % 60); }
@@ -337,6 +339,8 @@
     box.querySelector(".lb-live").hidden = !canLive;
     if (!box.open) box.showModal();
     loadHd(false);
+    // Outlet dengan video asli: langsung putar live tanpa klik ▶ Live.
+    if (canLive && img.getAttribute("data-live-mode") === "video") startLive();
   }
 
   imgs.forEach(function (img, i) {
@@ -505,6 +509,21 @@
     paintGrid();
   }
 
+  // Outlet dengan video asli (mode video) langsung memutar Live Grid saat halaman dibuka.
+  // Mode foto lewat port web tetap menunggu klik supaya NVR tidak dibebani terus.
+  var gridAuto = gridTiles.some(function (t) { return t.mode === "video"; });
+
+  function autoGrid() {
+    if (!gridAuto || gridBlocked || document.hidden || (box && box.open)) return;
+    if (gridTiles.some(function (t) { return t.active; })) return;
+    var started = 0;
+    gridTiles.forEach(function (t) {
+      if (t.mode !== "video" || started >= GRID_MAX_VIDEO) return;
+      startTile(t);
+      started += 1;
+    });
+  }
+
   function stopGrid(note) {
     webTimers.forEach(clearTimeout); webTimers = [];
     clearInterval(gridTick); gridTick = null;
@@ -526,7 +545,7 @@
 
   if (gridBtn) {
     gridBtn.addEventListener("click", function () {
-      if (gridTiles.some(function (t) { return t.active; })) return stopGrid();
+      if (gridTiles.some(function (t) { return t.active; })) { gridAuto = false; return stopGrid(); }
       gridBlocked = false;
       var started = 0;
       gridTiles.forEach(function (t) {
@@ -544,10 +563,12 @@
   document.addEventListener("visibilitychange", function () {
     if (document.hidden && live) stopLive("Live dihentikan karena tab ditinggal");
     if (document.hidden && gridTiles.some(function (t) { return t.active; })) stopGrid("Dijeda (tab tidak dilihat)");
+    if (!document.hidden && gridAuto) autoGrid();
     if (!document.hidden && on && lastAt && (Date.now() - lastAt) / 1000 >= EVERY) loadAll();
     paint();
   });
   loadAll();
   paint();
   paintGrid();
+  autoGrid();
 })();

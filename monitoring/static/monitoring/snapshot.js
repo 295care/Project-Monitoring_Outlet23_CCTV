@@ -313,7 +313,9 @@
   });
 
   // --- Live view ukuran kecil langsung di thumbnail grid ---
-  var GRID_MAX_VIDEO = 6, GRID_WEB_INFLIGHT = 2, GRID_WEB_GAP = 350;
+  // Video serentak di grid: semua kanal NVR 16 di layar lebar; HP dibatasi 6 supaya tidak berat/boros kuota.
+  var GRID_MAX_VIDEO = (window.matchMedia && window.matchMedia("(max-width: 760px)").matches) ? 6 : 16;
+  var GRID_WEB_INFLIGHT = 2, GRID_WEB_GAP = 350;
   var gridBtn = document.getElementById("snap-grid-btn");
   var gridStateEl = document.getElementById("snap-grid-state");
   var gridLeft = 0, gridTick = null, webInflight = 0, webCursor = 0, webTimers = [], gridBlocked = false;

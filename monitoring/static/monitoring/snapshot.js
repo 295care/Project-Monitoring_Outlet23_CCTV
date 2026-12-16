@@ -81,8 +81,10 @@
 
   // --- Foto diperbesar (lightbox): klik foto, panah kiri/kanan pindah kanal, Esc tutup ---
   var box = null, cur = -1, hdUrl = null;
-  // Live view (uji coba): satu kamera, berhenti sendiri setelah LIVE_MAX detik.
-  var LIVE_MAX = 180, live = null, liveLeft = 0, liveTick = null;
+  // Live view: video asli berjalan terus selama halaman terbuka (dijeda saat tab disembunyikan,
+  // lanjut lagi saat tab dilihat). Mode foto lewat port web berhenti sendiri setelah LIVE_MAX detik
+  // supaya NVR tidak dibebani terus.
+  var LIVE_MAX = 180, live = null, liveLeft = 0, liveTick = null, lbResume = -1;
 
   function camLabel(img) {
     var cam = img.closest(".cam"), t = cam && cam.querySelector(".t");
@@ -267,21 +269,15 @@
     }
     if (!src || !window.Outlet23Live || !window.Outlet23Live.supported) return;
     var v = box.querySelector(".lb-video"), big = box.querySelector("img"), want = cur;
-    liveLeft = LIVE_MAX;
     live = window.Outlet23Live.start(v, src, function (kind, text) {
       if (want !== cur) return;
       if (kind === "connecting") paintLive("Menyambung ke kamera…");
       else if (kind === "playing") {
         v.hidden = false; big.hidden = true;
-        paintLive("● Live · berhenti otomatis " + mmss(liveLeft));
+        paintLive("● Live");
       } else if (kind === "error") { live = null; stopLive(text + " · menampilkan foto"); }
     });
     paintLive("Menyambung ke kamera…");
-    liveTick = setInterval(function () {
-      liveLeft -= 1;
-      if (liveLeft <= 0) return stopLive("Live berhenti otomatis setelah " + (LIVE_MAX / 60) + " menit. Klik ▶ Live untuk menonton lagi.");
-      if (!v.hidden) box.querySelector(".lb-state").textContent = "● Live · berhenti otomatis " + mmss(liveLeft);
-    }, 1000);
   }
 
   function show(i, anim) {
@@ -349,14 +345,20 @@
     gridStateEl.classList.toggle("running", anyOn && !gridBlocked && !document.hidden);
     if (note) { gridStateEl.textContent = note; return; }
     gridStateEl.textContent = anyOn
-      ? "● Live " + activeCount + "/" + gridTiles.length + " · berhenti " + mmss(gridLeft)
+      ? "● Live " + activeCount + "/" + gridTiles.length + (webGridOn() ? " · berhenti " + mmss(gridLeft) : "")
       : "Mati";
+  }
+
+  // Batas waktu hanya untuk mode foto lewat port web; video asli berjalan terus.
+  function webGridOn() {
+    return gridTiles.some(function (t) { return t.active && t.mode === "web"; });
   }
 
   function ensureGridTimer() {
     if (gridTick) return;
     gridLeft = LIVE_MAX;
     gridTick = setInterval(function () {
+      if (!webGridOn()) return;
       gridLeft -= 1;
       if (gridLeft <= 0) return stopGrid("Live grid berhenti otomatis (" + (LIVE_MAX / 60) + " mnt)");
       paintGrid();
@@ -523,7 +525,10 @@
   }
 
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden && live) stopLive("Live dihentikan karena tab ditinggal");
+    if (document.hidden && live) { lbResume = cur; stopLive("Live dijeda karena tab ditinggal"); }
+    if (!document.hidden && lbResume === cur && box && box.open && !live &&
+        imgs[cur].getAttribute("data-live-mode") === "video") startLive();
+    if (!document.hidden) lbResume = -1;
     if (document.hidden && gridTiles.some(function (t) { return t.active; })) stopGrid("Dijeda (tab tidak dilihat)");
     if (!document.hidden && gridAuto) autoGrid();
     if (!document.hidden && on && lastAt && (Date.now() - lastAt) / 1000 >= EVERY) loadAll();

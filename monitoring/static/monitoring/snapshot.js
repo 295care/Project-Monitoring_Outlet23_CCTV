@@ -493,6 +493,9 @@
         if (!t.active) return;
         if (kind === "playing") {
           if (t.video) t.video.hidden = false;
+          // Saat live otomatis, foto kecil belum pernah dimuat: tandai kotak bisa diperbesar.
+          t.wrap.classList.add("has");
+          msg(t.img, "");
           if (t.badge) t.badge.textContent = "● LIVE";
         } else if (kind === "error") {
           stopTile(t, text || "Error");

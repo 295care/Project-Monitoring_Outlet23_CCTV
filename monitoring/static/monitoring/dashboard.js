@@ -148,8 +148,12 @@
     var items = [];
     var btn = noteButton(s);
     if (btn) items.push(btn);
+    // Tombol utama: kamera di CMS (live video / foto). Web NVR hanya cadangan, buka tab baru.
+    var cu = s.chan ? camUrl(s) : null;
+    if (cu) items.push(el("a", { cls: "live cam-main", href: cu, "aria-label": "Lihat kamera " + s.name }, [camIcon(), "Lihat kamera"]));
     if (s.live_view_url) {
-      items.push(el("a", { cls: "live", href: s.live_view_url, target: "_blank", rel: "noopener noreferrer", "aria-label": "Live View " + s.name }, [playIcon(), "Live View"]));
+      items.push(el("a", { cls: "live web-nvr", href: s.live_view_url, target: "_blank", rel: "noopener noreferrer",
+        title: "Buka halaman web NVR di tab baru", "aria-label": "Web NVR " + s.name + " (tab baru)" }, ["Web NVR ↗"]));
     }
     if (!items.length) items.push(el("span", { cls: "faint", text: "—" }));
     return el("td", null, [el("div", { cls: "actions" }, items)]);
@@ -179,7 +183,6 @@
     ];
     if (c.temp_user) kids.push(el("span", { cls: "temp-badge", text: "akun sementara " + c.temp_user, title: "Dibaca memakai akun sementara karena akun monitor belum bisa dipakai di NVR ini" }));
     if (url) {
-      kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat kamera"]));
       return el("td", null, [el("a", { cls: "chan-link", href: url, title: "Buka foto dan status kamera " + name }, kids)]);
     }
     return el("td", null, kids);
@@ -237,17 +240,6 @@
       el("span", { cls: "m" + (s.near_full ? " warn" : ""), text: txt }),
       s.near_full ? el("div", { cls: "tiny muted", text: s.cams >= s.cap ? "kanal penuh" : "hampir penuh" }) : null
     ]);
-  }
-
-  function playIcon() {
-    var ns = "http://www.w3.org/2000/svg";
-    var svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "11"); svg.setAttribute("height", "11");
-    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "currentColor"); svg.setAttribute("aria-hidden", "true");
-    var path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "M6 4l14 8-14 8z");
-    svg.appendChild(path);
-    return svg;
   }
 
   function issueBadges(s) {

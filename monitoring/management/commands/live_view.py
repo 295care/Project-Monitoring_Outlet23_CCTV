@@ -4,6 +4,7 @@ Uji coba live view (dijalankan lewat: sudo outlet23-live ...).
     python manage.py live_view --aktifkan 61 102 149          # lewat port web NVR (foto ~1 detik)
     python manage.py live_view --aktifkan 61:5601 102:5642   # video asli: router:port RTSP publik
     python manage.py live_view --aktifkan 61:sdk 102:sdk     # video asli lewat port iVMS (8000 + router)
+    python manage.py live_view --aktifkan-semua              # semua site aktif: RTSP port 5540 + router
     python manage.py live_view --uji 61 102 149              # cek dukungan video lewat port web (baca-saja)
     python manage.py live_view --nonaktifkan 61
     python manage.py live_view --daftar
@@ -43,6 +44,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--aktifkan", nargs="+", metavar="ROUTER:PORT")
         parser.add_argument("--nonaktifkan", nargs="+", type=int, metavar="ROUTER")
+        parser.add_argument("--aktifkan-semua", action="store_true",
+                            help="Semua site aktif yang punya alamat: video RTSP di port 5540 + nomor router.")
         parser.add_argument("--daftar", action="store_true")
         parser.add_argument("--config", action="store_true")
         parser.add_argument("--uji", nargs="+", type=int, metavar="ROUTER")
@@ -78,6 +81,19 @@ class Command(BaseCommand):
                 for line in live.probe_web(site, creds):
                     self.stdout.write(f"   {line}")
             return
+        if o["aktifkan_semua"]:
+            sites = (Site.objects.filter(is_active=True, closed_on__isnull=True)
+                     .exclude(probe_target="").order_by("router_number"))
+            n = 0
+            for site in sites:
+                port = live.RTSP_BASE_PORT + site.router_number
+                if not 1 <= port <= 65535:
+                    continue
+                if site.live_port != port or site.live_sdk:
+                    site.live_port, site.live_sdk = port, False
+                    site.save(update_fields=["live_port", "live_sdk", "updated_at"])
+                n += 1
+            self.stdout.write(f"Live video RTSP aktif untuk {n} site (port 5540 + nomor router).")
         for item in o["aktifkan"] or []:
             router, port, sdk = _pair(item)
             site = self._site(router)
@@ -91,7 +107,7 @@ class Command(BaseCommand):
             site.live_port, site.live_sdk = None, False
             site.save(update_fields=["live_port", "live_sdk", "updated_at"])
             self.stdout.write(f"Live nonaktif: {site}")
-        if o["daftar"] or not (o["aktifkan"] or o["nonaktifkan"]):
+        if o["daftar"] or not (o["aktifkan"] or o["nonaktifkan"] or o["aktifkan_semua"]):
             sites = list(live.live_sites())
             if not sites:
                 self.stdout.write("Belum ada outlet uji coba live view.")

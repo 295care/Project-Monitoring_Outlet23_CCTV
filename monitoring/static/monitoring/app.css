@@ -488,6 +488,8 @@ dialog.modal label.chname .m { color: var(--muted); font-size: 13px; }
 .snap.off { background: repeating-linear-gradient(135deg, #1c0b0e 0 8px, #160a0c 8px 16px); border-color: var(--red-hi); }
 .snap.off .snap-msg { color: #ff9b9b; }
 .chan-grid:has(.snap) { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+/* Layar lebar: kotak kamera lebih besar (sekitar 3 per baris). HP tetap seperti biasa. */
+@media (min-width: 761px) { .chan-grid:has(.snap) { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; } }
 
 /* Tautan ke detail site dan foto kamera */
 a.site-link { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--faint); }

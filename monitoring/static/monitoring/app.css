@@ -89,6 +89,11 @@ h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .btn.back-btn { color: var(--text); font-weight: 500; }
 .live { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2e4a6e; background: #13243a; color: #d4e6ff; text-decoration: none; font-size: 12px; font-weight: 500; padding: 6px 10px; border-radius: 4px; white-space: nowrap; }
 .live:hover { color: #fff; background: #1a3150; }
+/* Aksi dashboard: "Lihat kamera" tombol utama, "Web NVR" tombol garis (cadangan, tab baru). */
+.live.cam-main { background: #2563c9; border-color: #3b7be0; color: #fff; font-weight: 600; }
+.live.cam-main:hover { background: #2f73e6; }
+.live.web-nvr { background: transparent; border-color: var(--line-2); color: var(--text-2); }
+.live.web-nvr:hover { background: rgba(110,168,254,.08); color: #d4e6ff; }
 
 /* Tabel */
 .tablewrap { overflow-x: auto; background: var(--panel); border-radius: 4px; }
@@ -700,6 +705,10 @@ html[data-theme="light"] .btn.danger:hover { background: #fbd9dc; color: #8f1c13
 html[data-theme="light"] .btn.danger.solid { background: #b42318; border-color: #b42318; color: #fff; }
 html[data-theme="light"] .live { background: #e8f1fd; border-color: #b5cdf0; color: #1d4f99; }
 html[data-theme="light"] .live:hover { background: #d7e7fb; color: #133d7a; }
+html[data-theme="light"] .live.cam-main { background: #2563c9; border-color: #2563c9; color: #fff; }
+html[data-theme="light"] .live.cam-main:hover { background: #1d4f99; color: #fff; }
+html[data-theme="light"] .live.web-nvr { background: transparent; border-color: #c9d3df; color: #475467; }
+html[data-theme="light"] .live.web-nvr:hover { background: #eef3f9; color: #1d4f99; }
 html[data-theme="light"] .toggle .track { background: #c5cfdb; }
 html[data-theme="light"] .switch { background: #dbe2ea; }
 html[data-theme="light"] .switch[aria-checked="true"] { background: #1f9d5c; border-color: #1f9d5c; }

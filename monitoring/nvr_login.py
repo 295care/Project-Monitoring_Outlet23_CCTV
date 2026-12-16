@@ -203,7 +203,29 @@ def _apply(site, res, user, how, now):
         channels.save_result(site, res, now)
 
 
-def relogin(site, user, username, password, monitor_creds, allow_temp=False, setup=None, poll=None, now=None):
+def fix_codec(site, user, username, password, fix=None):
+    """NVR baru biasanya masih H.265/H.264+: ubah sub-stream ke H.264 selagi akun admin tersedia.
+
+    Live video di browser butuh H.264. Gagal di sini tidak menggagalkan login ulang.
+    """
+    from . import nvr_codec
+    from .services import record_audit
+
+    fix = fix or nvr_codec.fix_substreams
+    try:
+        res = fix(site.probe_target, (username, password), apply=True)
+    except Exception as e:  # jaringan putus, XML aneh: login ulang tetap dianggap berhasil
+        return f"sub-stream belum diubah ({type(e).__name__})"
+    text = nvr_codec.summary(res)
+    changed = [f"R{site.router_number}/{r.stream}" for r in res.rows if r.changed]
+    if changed:
+        record_audit(user, "stream_codec", site, f"Sub-stream {site} diubah ke H.264 lewat Login ulang NVR ({username})",
+                     {"streams": changed})
+    return text
+
+
+def relogin(site, user, username, password, monitor_creds, allow_temp=False, setup=None, poll=None, now=None,
+            codec=None):
     """Login ulang NVR site ini. Password hanya dipakai di memori, kecuali akun sementara dipilih."""
     from . import nvr_admin
     from .services import record_audit
@@ -223,7 +245,9 @@ def relogin(site, user, username, password, monitor_creds, allow_temp=False, set
                      {"created": res.created, "live_view": res.live_view, "login_user": username})
         clear(site, user, "akun monitor sudah dibuat dan bisa login")
         _apply(site, res.poll, user, f"lewat Login ulang NVR ({username})", now)
-        return Outcome(True, f"Akun monitor siap ({res.message}). Kamera sudah dibaca ulang.", sn_note=sn_note(site, res.poll))
+        codec_text = fix_codec(site, user, username, password, codec)
+        return Outcome(True, f"Akun monitor siap ({res.message}). Kamera sudah dibaca ulang. Live video: {codec_text}.",
+                       sn_note=sn_note(site, res.poll))
 
     if res.admin_rejected:
         record_audit(user, "nvr_login", site, f"Login ulang NVR {site} ditolak: username atau password {username} salah",

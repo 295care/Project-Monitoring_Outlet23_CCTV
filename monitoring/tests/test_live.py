@@ -25,7 +25,9 @@ class LiveTests(TestCase):
         self.site.refresh_from_db()
         self.assertEqual(self.site.live_port, 5601)
         text, count = live.build_config(("monitor", "p@ss:w/rd"))
-        self.assertEqual(count, 4)
+        # Relay mendaftarkan kanal 1-16 supaya kanal baru setelah ganti NVR langsung bisa diputar.
+        self.assertEqual(count, live.RELAY_MIN_CHANNELS)
+        self.assertIn(f's{self.site.pk}c16: ', text)
         self.assertIn(f's{self.site.pk}c1: "rtsp://monitor:p%40ss%3Aw%2Frd@157.15.139.5:5601/Streaming/Channels/102"', text)
         self.assertIn('listen: "127.0.0.1:1984"', text)
         self.assertNotIn(f"s{self.other.pk}c", text)
@@ -155,7 +157,7 @@ class SdkModeTests(TestCase):
         self.assertEqual((site.live_port, site.live_sdk), (8061, True))
         self.assertIn("port iVMS 8061", out.getvalue())
         text, count = live.build_config(("monitor", "Rahasia-123"))
-        self.assertEqual(count, 2)
+        self.assertEqual(count, live.RELAY_MIN_CHANNELS)
         self.assertNotIn("Rahasia-123", text)
         self.assertIn(f's{site.pk}c2: "exec:/usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py --host 157.15.139.5 '
                       f'--port 8061 --channel 2 --output {{output}}"', text)

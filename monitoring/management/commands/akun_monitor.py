@@ -17,7 +17,7 @@ import os
 
 from django.core.management.base import BaseCommand, CommandError
 
-from monitoring import channels, nvr_admin
+from monitoring import channels, nvr_admin, nvr_login
 from monitoring.models import Site
 from monitoring.services import record_audit
 
@@ -96,8 +96,12 @@ class Command(BaseCommand):
         for i, site in enumerate(sites, 1):
             pw = special.get(site.router_number, default_pw)
             res = nvr_admin.setup_monitor(site.probe_target, (o["admin"], pw), mon, dry_run=o["coba"])
+            msg = res.message
+            if res.ok and not o["coba"]:
+                # Sekalian siapkan live video: sub-stream ke H.264 (NVR baru biasanya masih H.265/H.264+).
+                msg += " · " + nvr_login.fix_codec(site, None, o["admin"], pw)
             tag = "OK   " if res.ok else "GAGAL"
-            self.stdout.write(f"[{i}/{len(sites)}] {tag} R{site.router_number} {site.name}: {res.message}")
+            self.stdout.write(f"[{i}/{len(sites)}] {tag} R{site.router_number} {site.name}: {msg}")
             if res.ok:
                 ok.append(site)
                 created += int(res.created)

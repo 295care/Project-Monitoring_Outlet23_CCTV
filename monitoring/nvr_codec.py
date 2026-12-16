@@ -79,6 +79,16 @@ def _label(codec, smart):
     return (codec or "?") + (" + Smart Codec" if smart else "")
 
 
+def summary(res):
+    """Kalimat singkat hasil fix_substreams untuk pesan di website dan audit."""
+    if not res.ok:
+        return f"sub-stream belum diubah ({res.message})"
+    changed = sum(1 for r in res.rows if r.changed)
+    failed = sum(1 for r in res.rows if r.error)
+    text = f"{changed} sub-stream diubah ke H.264" if changed else "semua sub-stream sudah H.264"
+    return text + (f", {failed} gagal diubah" if failed else "")
+
+
 def fix_substreams(address, admin_creds, apply=False):
     base = f"http://{address}"
     opener = channels._opener(base, admin_creds)

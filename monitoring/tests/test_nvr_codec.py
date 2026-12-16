@@ -109,3 +109,19 @@ class CommandTests(TestCase):
                 mock.patch("getpass.getpass", side_effect=["umum", ""]):
             call_command("substream_h264", "--ubah", "--semua", stdout=out)
         self.assertIn("sudo outlet23-h264 --ubah 23", out.getvalue())
+
+
+class LiveSemuaTests(TestCase):
+    def test_aktifkan_semua_sets_rtsp_port(self):
+        a = Site.objects.create(site_id="S23-061", name="Teras", router_number=61, nvr_host="h61",
+                                probe_target="1.2.3.4:3941", channel_capacity=4)
+        b = Site.objects.create(site_id="S23-102", name="Mojo", router_number=102, nvr_host="h102",
+                                probe_target="1.2.3.4:3982", channel_capacity=8, live_port=0)
+        c = Site.objects.create(site_id="S23-005", name="Tanpa alamat", router_number=5, nvr_host="h5",
+                                probe_target="", channel_capacity=4)
+        out = StringIO()
+        call_command("live_view", "--aktifkan-semua", stdout=out)
+        for s in (a, b, c):
+            s.refresh_from_db()
+        self.assertEqual((a.live_port, b.live_port, c.live_port), (5601, 5642, None))
+        self.assertIn("2 site", out.getvalue())

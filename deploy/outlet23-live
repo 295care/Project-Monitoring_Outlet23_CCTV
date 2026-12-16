@@ -3,6 +3,7 @@
 #
 #   sudo outlet23-live --uji 61 102 149             # cek dukungan video lewat port web (baca-saja)
 #   sudo outlet23-live 61:5601 102:5642 149:5689   # aktifkan video asli (router:port RTSP publik)
+#   sudo outlet23-live --semua                     # semua site aktif: RTSP di port 5540 + nomor router
 #
 # Video lewat port iVMS (8000 + router) dengan SDK resmi Hikvision:
 #   sudo outlet23-live --pasang-sdk "<link unduhan SDK Linux 64-bit dari situs Hikvision, .rar atau .zip>"
@@ -181,6 +182,7 @@ fi
 # 2. Outlet uji coba.
 ARGS=()
 if [ "${1:-}" = "--nonaktifkan" ]; then shift; ARGS=(--nonaktifkan "$@")
+elif [ "${1:-}" = "--semua" ]; then ARGS=(--aktifkan-semua)
 elif [ $# -gt 0 ]; then ARGS=(--aktifkan "$@"); fi
 [ ${#ARGS[@]} -gt 0 ] && manage "${ARGS[@]}"
 

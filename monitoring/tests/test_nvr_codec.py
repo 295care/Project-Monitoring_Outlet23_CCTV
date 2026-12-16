@@ -1,0 +1,73 @@
+from unittest import mock
+
+from django.test import SimpleTestCase
+
+from monitoring import nvr_codec
+from monitoring.nvr_admin import AdminRejected
+
+NS = 'xmlns="http://www.hikvision.com/ver20/XMLSchema"'
+LIST = f"""<StreamingChannelList {NS}>
+<StreamingChannel><id>101</id></StreamingChannel><StreamingChannel><id>102</id></StreamingChannel>
+<StreamingChannel><id>201</id></StreamingChannel><StreamingChannel><id>202</id></StreamingChannel>
+</StreamingChannelList>"""
+
+
+def chan(codec="H.265", smart="true", profile="<H265Profile>Main</H265Profile>"):
+    return (f"<StreamingChannel {NS}><id>102</id><Video><videoCodecType>{codec}</videoCodecType>"
+            f"<videoResolutionWidth>640</videoResolutionWidth>{profile}"
+            f"<SmartCodec><enabled>{smart}</enabled></SmartCodec></Video></StreamingChannel>")
+
+
+class CodecTextTests(SimpleTestCase):
+    def test_substream_ids(self):
+        self.assertEqual(nvr_codec.substream_ids(LIST), [102, 202])
+
+    def test_read_and_needs_change(self):
+        self.assertEqual(nvr_codec.read_codec(chan()), ("H.265", True))
+        self.assertTrue(nvr_codec.needs_change(chan(codec="H.264", smart="true")))
+        self.assertFalse(nvr_codec.needs_change(chan(codec="H.264", smart="false", profile="")))
+
+    def test_to_h264_keeps_other_fields(self):
+        out = nvr_codec.to_h264(chan())
+        self.assertEqual(nvr_codec.read_codec(out), ("H.264", False))
+        self.assertIn("<H264Profile>Main</H264Profile>", out)
+        self.assertNotIn("H265Profile", out)
+        self.assertIn("<videoResolutionWidth>640</videoResolutionWidth>", out)
+        self.assertIn(NS, out)
+
+
+class FixTests(SimpleTestCase):
+    def run_fake(self, apply, states):
+        calls = []
+
+        def fake(opener, url, method="GET", body=None):
+            calls.append((method, url))
+            if url.endswith("/channels"):
+                return LIST
+            sid = int(url.rsplit("/", 1)[1])
+            if method == "PUT":
+                states[sid] = body
+                return "<ResponseStatus><statusCode>1</statusCode><statusString>OK</statusString></ResponseStatus>"
+            return states[sid]
+
+        with mock.patch.object(nvr_codec, "_request", side_effect=fake):
+            return nvr_codec.fix_substreams("1.2.3.4:80", ("admin", "x"), apply=apply), calls
+
+    def test_check_only_never_puts(self):
+        res, calls = self.run_fake(False, {102: chan(), 202: chan(codec="H.264", smart="false", profile="")})
+        self.assertTrue(res.ok)
+        self.assertFalse(any(m == "PUT" for m, _ in calls))
+        self.assertEqual([r.before for r in res.rows], ["H.265 + Smart Codec", "H.264"])
+
+    def test_apply_changes_only_what_needs_it(self):
+        states = {102: chan(), 202: chan(codec="H.264", smart="false", profile="")}
+        res, calls = self.run_fake(True, states)
+        self.assertEqual([u for m, u in calls if m == "PUT"], ["http://1.2.3.4:80/ISAPI/Streaming/channels/102"])
+        self.assertTrue(res.rows[0].changed)
+        self.assertEqual(res.rows[0].after, "H.264")
+
+    def test_admin_rejected_stops(self):
+        with mock.patch.object(nvr_codec, "_request", side_effect=AdminRejected()):
+            res = nvr_codec.fix_substreams("1.2.3.4:80", ("admin", "x"), apply=True)
+        self.assertFalse(res.ok)
+        self.assertTrue(res.admin_rejected)

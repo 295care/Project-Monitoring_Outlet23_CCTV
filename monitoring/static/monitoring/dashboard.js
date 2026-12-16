@@ -179,7 +179,7 @@
     ];
     if (c.temp_user) kids.push(el("span", { cls: "temp-badge", text: "akun sementara " + c.temp_user, title: "Dibaca memakai akun sementara karena akun monitor belum bisa dipakai di NVR ini" }));
     if (url) {
-      kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat foto kamera"]));
+      kids.push(el("span", { cls: "cam-link" }, [camIcon(), "Lihat kamera"]));
       return el("td", null, [el("a", { cls: "chan-link", href: url, title: "Buka foto dan status kamera " + name }, kids)]);
     }
     return el("td", null, kids);

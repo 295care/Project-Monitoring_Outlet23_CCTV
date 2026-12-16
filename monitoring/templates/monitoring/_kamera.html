@@ -7,11 +7,7 @@
       <span class="tiny muted">status dicek {{ chan_poll.checked_at|date:"H.i" }} WIB</span>
     {% endif %}
     <span class="chan-tools">
-      {% if chan_up %}<span class="snap-auto">
-        <button type="button" class="switch" id="snap-auto" role="switch" aria-checked="false" aria-describedby="snap-state"><span class="knob"></span></button>
-        <label for="snap-auto" class="small">Perbarui foto otomatis</label>
-        <span class="tiny muted m" id="snap-state" aria-live="polite">Mati</span>
-      </span>{% if site.live_port is not None %}<span class="snap-grid-live">
+      {% if chan_up %}{% if site.live_port is not None %}<span class="snap-grid-live">
         <button type="button" class="btn small primary" id="snap-grid-btn">▶ Live Grid</button>
         <span class="tiny muted m" id="snap-grid-state" aria-live="polite">Mati</span>
       </span>{% endif %}{% endif %}

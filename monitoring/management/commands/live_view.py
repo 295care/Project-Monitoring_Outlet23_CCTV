@@ -3,6 +3,7 @@ Uji coba live view (dijalankan lewat: sudo outlet23-live ...).
 
     python manage.py live_view --aktifkan 61 102 149          # lewat port web NVR (foto ~1 detik)
     python manage.py live_view --aktifkan 61:5601 102:5642   # video asli: router:port RTSP publik
+    python manage.py live_view --aktifkan 61:rtsp 102:rtsp   # video asli RTSP pakai rumus port 5540 + router
     python manage.py live_view --aktifkan 61:sdk 102:sdk     # video asli lewat port iVMS (8000 + router)
     python manage.py live_view --uji 61 102 149              # cek dukungan video lewat port web (baca-saja)
     python manage.py live_view --nonaktifkan 61
@@ -17,21 +18,27 @@ from monitoring.models import Site
 
 
 def _pair(text):
-    """(router, port, sdk) dari '61', '61:5601', '61:sdk' atau '61:sdk:8061'."""
+    """(router, port, sdk) dari '61', '61:5601', '61:rtsp', '61:rtsp:5699', '61:sdk' atau '61:sdk:8061'."""
     try:
         if ":" not in text:
             return int(text), live.WEB, False
         parts = text.split(":")
         router = int(parts[0])
-        if parts[1].lower() == "sdk":
-            port = int(parts[2]) if len(parts) > 2 else live.SDK_BASE_PORT + router
+        mode = parts[1].lower()
+        if mode in ("sdk", "rtsp"):
+            if len(parts) > 3:
+                raise ValueError("terlalu banyak pemisah")
+            base = live.SDK_BASE_PORT if mode == "sdk" else live.RTSP_BASE_PORT
+            port = int(parts[2]) if len(parts) > 2 else base + router
             if not 1 <= port <= 65535:
                 raise CommandError(f"Port tidak valid: {port}")
-            return router, port, True
+            return router, port, mode == "sdk"
         router, port = text.split(":")
         router, port = int(router), int(port)
     except ValueError:
-        raise CommandError(f"Format salah: {text}. Contoh: 61 (lewat port web) atau 61:5601 (router:port video)")
+        raise CommandError(
+            f"Format salah: {text}. Contoh: 61 (lewat port web), 61:rtsp, atau 61:5601 (router:port video)"
+        )
     if not 1 <= port <= 65535:
         raise CommandError(f"Port tidak valid: {port}")
     return router, port, False
@@ -47,6 +54,7 @@ class Command(BaseCommand):
         parser.add_argument("--config", action="store_true")
         parser.add_argument("--uji", nargs="+", type=int, metavar="ROUTER")
         parser.add_argument("--alamat", type=int, metavar="ROUTER", help="cetak alamat publik (ip:port web)")
+        parser.add_argument("--kanal", type=int, metavar="ROUTER", help="cetak nomor kanal aktif (dipisah spasi)")
 
     def _site(self, router):
         site = Site.objects.filter(router_number=router, closed_on__isnull=True).first()
@@ -67,6 +75,10 @@ class Command(BaseCommand):
             if not site.probe_target:
                 raise CommandError(f"{site} belum punya alamat publik.")
             self.stdout.write(site.probe_target)
+            return
+        if o["kanal"]:
+            site = self._site(o["kanal"])
+            self.stdout.write(" ".join(str(c) for c in live.site_channels(site)))
             return
         if o["uji"]:
             creds = channels.credentials()

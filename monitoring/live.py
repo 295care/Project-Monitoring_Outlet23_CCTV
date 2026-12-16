@@ -23,6 +23,7 @@ GO2RTC_LISTEN = "127.0.0.1:1984"
 GO2RTC_RTSP = "127.0.0.1:8554"   # hanya lokal, tujuan keluaran penghubung SDK
 BRIDGE = "/usr/bin/python3 /srv/outlet23/deploy/hik_bridge.py"
 SDK_BASE_PORT = 8000
+RTSP_BASE_PORT = 5540
 MAX_CHANNEL = 64
 _NAME = re.compile(r"^s(\d{1,6})c(\d{1,2})$")
 

@@ -1,8 +1,11 @@
+from io import StringIO
 from unittest import mock
 
-from django.test import SimpleTestCase
+from django.core.management import call_command
+from django.test import SimpleTestCase, TestCase
 
 from monitoring import nvr_codec
+from monitoring.models import Site
 from monitoring.nvr_admin import AdminRejected
 
 NS = 'xmlns="http://www.hikvision.com/ver20/XMLSchema"'
@@ -71,3 +74,38 @@ class FixTests(SimpleTestCase):
             res = nvr_codec.fix_substreams("1.2.3.4:80", ("admin", "x"), apply=True)
         self.assertFalse(res.ok)
         self.assertTrue(res.admin_rejected)
+
+
+class CommandTests(TestCase):
+    def setUp(self):
+        for r in (23, 61, 102):
+            Site.objects.create(site_id=f"S23-{r:03d}", name=f"Outlet {r}", router_number=r,
+                                nvr_host=f"192.168.{r}.100", probe_target=f"10.0.0.{r}:80", channel_capacity=4)
+
+    def test_semua_asks_again_for_rejected_nvr(self):
+        seen = []
+
+        def fake(address, creds, apply=False):
+            seen.append((address, creds[1], apply))
+            if address == "10.0.0.23:80" and creds[1] != "khusus":
+                return nvr_codec.NvrResult(False, "login admin ditolak", admin_rejected=True)
+            return nvr_codec.NvrResult(True, rows=[nvr_codec.ChannelResult(102, "H.265", "H.264", changed=True)])
+
+        out = StringIO()
+        with mock.patch.object(nvr_codec, "fix_substreams", side_effect=fake), \
+                mock.patch("getpass.getpass", side_effect=["umum", "khusus"]):
+            call_command("substream_h264", "--ubah", "--semua", stdout=out)
+        self.assertEqual([p for _, p, _ in seen], ["umum", "umum", "umum", "khusus"])
+        self.assertIn("Diubah ke H.264: 3 sub-stream", out.getvalue())
+
+    def test_enter_skips_and_prints_retry_command(self):
+        def fake(address, creds, apply=False):
+            if address == "10.0.0.23:80":
+                return nvr_codec.NvrResult(False, "login admin ditolak", admin_rejected=True)
+            return nvr_codec.NvrResult(True)
+
+        out = StringIO()
+        with mock.patch.object(nvr_codec, "fix_substreams", side_effect=fake), \
+                mock.patch("getpass.getpass", side_effect=["umum", ""]):
+            call_command("substream_h264", "--ubah", "--semua", stdout=out)
+        self.assertIn("sudo outlet23-h264 --ubah 23", out.getvalue())

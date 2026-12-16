@@ -3,6 +3,7 @@
 # Password admin NVR diketik saat perintah berjalan, tidak tampil dan tidak disimpan di mana pun.
 #   sudo outlet23-h264 102 149            # cek codec sub-stream tiap kamera (tidak mengubah NVR)
 #   sudo outlet23-h264 --ubah 102 149     # ubah yang masih H.265 / Smart Codec ke H.264
+#   sudo outlet23-h264 --ubah --semua     # semua site; password khusus ditanya di akhir (Enter = lewati)
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo outlet23-h264 $*"; exit 1; }
 cd /srv/outlet23

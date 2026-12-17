@@ -13,7 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from . import autofill, channels, nvr_login
+from . import autofill, channels, hikconnect, nvr_login
 from . import history as hist
 from . import quality
 from . import reports
@@ -132,6 +132,26 @@ def site_list(request):
     })
 
 
+@admin_required
+def platform_access(request):
+    """Status Hik-Connect (Akses Platform) semua site aktif, dibaca dari NVR tiap 5 menit. Admin saja."""
+    sites = monitored_sites()
+    rows, counts = hikconnect.overview(sites, st.get_snapshot(sites))
+    f = request.GET.get("f", "semua")
+    if f not in dict(hikconnect.FILTERS):
+        f = "semua"
+    q = request.GET.get("q", "").strip().lower()
+    if f != "semua":
+        rows = [r for r in rows if r["key"] == f]
+    if q:
+        rows = [r for r in rows if q in r["site"].name.lower() or q in r["site"].site_id.lower()
+                or q == str(r["site"].router_number) or q in (r["row"].server.lower() if r["row"] else "")]
+    return render(request, "monitoring/platform_access.html", {
+        "nav": "sites", "rows": rows, "counts": counts, "f": f, "q": q,
+        "filters": [(k, label, counts[k]) for k, label in hikconnect.FILTERS],
+    })
+
+
 def _diff(form):
     changes = {}
     for name in form.changed_data:
@@ -225,7 +245,17 @@ def _detail_ctx(request, site, swap_form=None, close_form=None, maint_form=None)
         "audit": AuditLog.objects.filter(site=site).select_related("user")[:20],
         **_channel_ctx(site),
         **_fill_ctx(site),
+        **_hik_ctx(request, site),
     }
+
+
+def _hik_ctx(request, site):
+    """Kotak Hik-Connect di detail site (Admin saja)."""
+    if not is_admin(request.user) or not site.channel_check:
+        return {}
+    from .models import HikConnectStatus
+
+    return {"hik": HikConnectStatus.objects.filter(site=site).first(), "hik_events": hikconnect.site_events(site, 5)}
 
 
 def _fill_ctx(site):

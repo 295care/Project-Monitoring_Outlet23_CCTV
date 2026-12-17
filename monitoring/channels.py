@@ -5,6 +5,7 @@ Server memanggil beberapa alamat di tiap NVR lewat IP publik:port (alamat publik
   GET /ISAPI/ContentMgmt/InputProxy/channels/status  -> online/offline tiap kanal IP
   GET /ISAPI/ContentMgmt/InputProxy/channels         -> nama kanal
   GET /ISAPI/System/deviceInfo                       -> SN NVR
+  GET /ISAPI/System/Network/EZVIZ                    -> status Hik-Connect (lihat hikconnect.py)
   GET info kamera lewat NVR (CAMERA_INFO_PATHS)      -> model, SN, firmware kamera;
       hanya untuk kanal yang datanya belum ada atau sudah lebih dari sehari.
 
@@ -26,6 +27,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from . import hikconnect
 from .models import CHANNEL_CHOICES, ChannelAlias, ChannelEvent, ChannelPoll, ChannelStatus, Site
 
 STATUS_PATH = "/ISAPI/ContentMgmt/InputProxy/channels/status"
@@ -85,6 +87,7 @@ class PollResult:
     serial: str = ""   # serialNumber lengkap dari NVR
     model: str = ""
     info_path: str = None  # alamat info kamera yang dipakai (None = tidak dicoba)
+    hik: tuple = None  # (status, server) Hik-Connect, None = tidak terbaca
 
 
 def credentials():
@@ -323,7 +326,11 @@ def poll_nvr(address, creds, skip_info=(), info_path=""):
             used = read_camera_info(opener, base, channels, skip_info, info_path)
         except Exception:  # info kamera hanya pelengkap
             used = None
-        return PollResult(ok=True, channels=channels, serial=serial, model=model, info_path=used)
+        try:
+            hik = hikconnect.read(opener, base)
+        except Exception:  # status Hik-Connect hanya pelengkap
+            hik = None
+        return PollResult(ok=True, channels=channels, serial=serial, model=model, info_path=used, hik=hik)
     except AuthRejected:
         return PollResult(ok=False, error="Login akun monitor ditolak NVR", auth_rejected=True)
     except ET.ParseError:
@@ -347,6 +354,8 @@ def save_result(site, result, now=None):
         if result.serial:
             sync_serial(site, poll, result.serial, result.model, now)
         sync_capacity(site, result.model or poll.nvr_model, len(result.channels))
+        if result.hik:
+            hikconnect.save(site, result.hik[0], result.hik[1], now)
         if result.info_path is not None:
             ChannelPoll.objects.filter(pk=poll.pk).update(camera_info_path=result.info_path, camera_info_at=now)
         current = {c.channel: c for c in ChannelStatus.objects.filter(site=site)}

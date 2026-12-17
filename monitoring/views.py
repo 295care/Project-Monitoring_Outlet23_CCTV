@@ -385,7 +385,8 @@ def site_nvr_login(request, pk):
         return redirect(reverse("site_detail", args=[site.pk]) + "#login-nvr")
     with transaction.atomic():
         out = nvr_login.relogin(site, request.user, username, password, creds,
-                                allow_temp=request.POST.get("use_temp") == "1")
+                                allow_temp=request.POST.get("use_temp") == "1",
+                                main_h265=request.POST.get("main_h265") == "1")
     del password
     if out.ok:
         messages.success(request, f"{site}: {out.message}")
@@ -393,6 +394,39 @@ def site_nvr_login(request, pk):
         messages.error(request, f"{site}: {out.message}")
     if out.sn_note:
         messages.warning(request, out.sn_note)
+    return redirect(url)
+
+
+@require_POST
+@admin_required
+@sensitive_post_parameters("password")
+def site_nvr_codec(request, pk):
+    """Form "Atur codec NVR" (Admin): main-stream ke H.265+ (rekaman lebih lama) dan/atau sub-stream ke H.264 (live).
+
+    Username/password admin NVR hanya dipakai sekali di memori, tidak disimpan.
+    """
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True)
+    url = reverse("site_detail", args=[site.pk])
+    if not site.probe_target:
+        messages.error(request, "Alamat publik site ini belum diisi.")
+        return redirect(url)
+    main = request.POST.get("main_h265") == "1"
+    sub = request.POST.get("sub_h264") == "1"
+    username = (request.POST.get("username") or "").strip()[:32]
+    password = request.POST.get("password", "")
+    if not main and not sub:
+        messages.error(request, "Pilih minimal satu: main-stream atau sub-stream.")
+        return redirect(url + "#atur-codec")
+    if not username or not password:
+        messages.error(request, "Isi username dan password NVR.")
+        return redirect(url + "#atur-codec")
+    with transaction.atomic():
+        out = nvr_login.set_codecs(site, request.user, username, password, main=main, sub=sub)
+    del password
+    if out.ok:
+        messages.success(request, f"{site}: {out.message}")
+    else:
+        messages.error(request, f"{site}: {out.message}")
     return redirect(url)
 
 

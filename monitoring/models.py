@@ -320,7 +320,7 @@ class AuditLog(models.Model):
         ("camera_fill", "Data kamera otomatis"),
         ("channel_auto", "Kanal NVR otomatis"),
         ("nvr_login", "Login ulang NVR"),
-        ("stream_codec", "Codec sub-stream NVR"),
+        ("stream_codec", "Codec stream NVR"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)

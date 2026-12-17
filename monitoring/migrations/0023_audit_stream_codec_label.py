@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("monitoring", "0021_audit_stream_codec"),
+        ("monitoring", "0022_hik_connect"),
     ]
 
     operations = [

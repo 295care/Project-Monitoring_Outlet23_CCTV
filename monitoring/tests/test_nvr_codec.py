@@ -147,3 +147,104 @@ class ReloginCodecTests(TestCase):
         def boom(*a, **k):
             raise OSError("putus")
         self.assertIn("belum diubah", nvr_login.fix_codec(site, None, "admin", "x", fix=boom))
+
+
+def main_chan(codec="H.264", smart="false", profile="<H264Profile>Main</H264Profile>", with_smart=True):
+    sc = f"<SmartCodec><enabled>{smart}</enabled></SmartCodec>" if with_smart else ""
+    return (f"<StreamingChannel {NS}><id>101</id><Video><videoCodecType>{codec}</videoCodecType>"
+            f"<videoResolutionWidth>2560</videoResolutionWidth>{profile}{sc}</Video></StreamingChannel>")
+
+
+class MainStreamTests(SimpleTestCase):
+    def test_mainstream_ids(self):
+        self.assertEqual(nvr_codec.mainstream_ids(LIST), [101, 201])
+
+    def test_to_h265plus(self):
+        out = nvr_codec.to_h265plus(main_chan())
+        self.assertEqual(nvr_codec.read_codec(out), ("H.265", True))
+        self.assertIn("<H265Profile>Main</H265Profile>", out)
+        self.assertNotIn("H264Profile", out)
+        self.assertIn("<videoResolutionWidth>2560</videoResolutionWidth>", out)
+        self.assertFalse(nvr_codec.needs_h265plus(out))
+
+    def test_needs_h265plus(self):
+        self.assertTrue(nvr_codec.needs_h265plus(main_chan(codec="H.265", smart="false", profile="")))
+        self.assertFalse(nvr_codec.needs_h265plus(main_chan(codec="H.265", smart="true", profile="")))
+        # Kamera tanpa Smart Codec: H.265 biasa sudah cukup.
+        self.assertFalse(nvr_codec.needs_h265plus(main_chan(codec="H.265", profile="", with_smart=False)))
+
+    def test_fix_mainstreams_only_puts_main(self):
+        states = {101: main_chan(), 201: main_chan(with_smart=False)}
+        calls = []
+
+        def fake(opener, url, method="GET", body=None):
+            calls.append((method, url))
+            if url.endswith("/channels"):
+                return LIST
+            sid = int(url.rsplit("/", 1)[1])
+            if method == "PUT":
+                states[sid] = body
+                return "<ResponseStatus><statusString>OK</statusString></ResponseStatus>"
+            return states[sid]
+
+        with mock.patch.object(nvr_codec, "_request", side_effect=fake):
+            res = nvr_codec.fix_mainstreams("1.2.3.4:80", ("admin", "x"), apply=True)
+        self.assertEqual(sorted(u.rsplit("/", 1)[1] for m, u in calls if m == "PUT"), ["101", "201"])
+        self.assertEqual([r.after for r in res.rows], ["H.265 + Smart Codec", "H.265"])
+        self.assertEqual(nvr_codec.summary(res, nvr_codec.MAIN),
+                         "2 main-stream diubah ke H.265+ (1 kamera tidak mendukung H.265+, memakai H.265 biasa)")
+
+
+class SetCodecsTests(TestCase):
+    def setUp(self):
+        self.site = Site.objects.create(site_id="S23-150", name="Ubud", router_number=150, nvr_host="h150",
+                                        probe_target="1.2.3.4:4030", channel_capacity=8)
+
+    def test_both_streams(self):
+        from monitoring import nvr_login
+        from monitoring.models import AuditLog
+        main = nvr_codec.NvrResult(True, rows=[nvr_codec.ChannelResult(101, "H.264", "H.265 + Smart Codec", changed=True)])
+        sub = nvr_codec.NvrResult(True, rows=[nvr_codec.ChannelResult(102, "H.264", "H.264")])
+        out = nvr_login.set_codecs(self.site, None, "admin", "x", fix_main=lambda *a, **k: main,
+                                   fix_sub=lambda *a, **k: sub)
+        self.assertTrue(out.ok)
+        self.assertEqual(out.message, "1 main-stream diubah ke H.265+; semua sub-stream sudah H.264.")
+        log = AuditLog.objects.get(site=self.site, action="stream_codec")
+        self.assertIn("H.265+", log.summary)
+
+    def test_rejected_tries_once_and_counts(self):
+        from monitoring import nvr_login
+        seen = []
+
+        def rejected(*a, **k):
+            seen.append(1)
+            return nvr_codec.NvrResult(False, "login admin ditolak", admin_rejected=True)
+        out = nvr_login.set_codecs(self.site, None, "admin", "salah", fix_main=rejected, fix_sub=rejected)
+        self.assertFalse(out.ok)
+        self.assertEqual(len(seen), 1)
+        self.assertIn("ditolak", out.message)
+        self.assertEqual(nvr_login.recent_rejects(self.site), 1)
+
+
+class CodecViewTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from monitoring.roles import ADMIN, set_role
+        self.site = Site.objects.create(site_id="S23-151", name="Kuta", router_number=151, nvr_host="h151",
+                                        probe_target="1.2.3.4:4031", channel_capacity=8)
+        self.admin = User.objects.create_user("adm", password="pw-panjang-123")
+        set_role(self.admin, ADMIN)
+
+    def test_admin_post_calls_set_codecs(self):
+        from monitoring import nvr_login
+        self.client.force_login(self.admin)
+        with mock.patch.object(nvr_login, "set_codecs", return_value=nvr_login.Outcome(True, "OK.")) as m:
+            r = self.client.post(f"/sites/{self.site.pk}/codec-nvr/",
+                                 {"username": "admin", "password": "x", "main_h265": "1"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(m.call_args.kwargs, {"main": True, "sub": False})
+
+    def test_detail_shows_button_for_admin(self):
+        self.client.force_login(self.admin)
+        r = self.client.get(f"/sites/{self.site.pk}/")
+        self.assertContains(r, 'data-dialog="atur-codec"')

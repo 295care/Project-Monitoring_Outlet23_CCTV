@@ -203,29 +203,61 @@ def _apply(site, res, user, how, now):
         channels.save_result(site, res, now)
 
 
-def fix_codec(site, user, username, password, fix=None):
-    """NVR baru biasanya masih H.265/H.264+: ubah sub-stream ke H.264 selagi akun admin tersedia.
+def fix_codec(site, user, username, password, fix=None, kind="sub", how="Login ulang NVR"):
+    """Ubah codec satu jenis stream selagi akun admin tersedia. Gagal di sini tidak menggagalkan login ulang.
 
-    Live video di browser butuh H.264. Gagal di sini tidak menggagalkan login ulang.
+    kind "sub": sub-stream ke H.264 (live video di browser butuh H.264; NVR baru biasanya masih H.265/H.264+).
+    kind "main": main-stream ke H.265+ supaya rekaman di hard disk NVR bertahan lebih lama.
     """
     from . import nvr_codec
     from .services import record_audit
 
-    fix = fix or nvr_codec.fix_substreams
+    fix = fix or (nvr_codec.fix_mainstreams if kind == nvr_codec.MAIN else nvr_codec.fix_substreams)
+    name = "Main-stream" if kind == nvr_codec.MAIN else "Sub-stream"
     try:
         res = fix(site.probe_target, (username, password), apply=True)
     except Exception as e:  # jaringan putus, XML aneh: login ulang tetap dianggap berhasil
-        return f"sub-stream belum diubah ({type(e).__name__})"
-    text = nvr_codec.summary(res)
+        return f"{name.lower()} belum diubah ({type(e).__name__})"
+    text = nvr_codec.summary(res, kind)
     changed = [f"R{site.router_number}/{r.stream}" for r in res.rows if r.changed]
     if changed:
-        record_audit(user, "stream_codec", site, f"Sub-stream {site} diubah ke H.264 lewat Login ulang NVR ({username})",
-                     {"streams": changed})
+        target = nvr_codec.TARGETS[kind][3]
+        record_audit(user, "stream_codec", site, f"{name} {site} diubah ke {target} lewat {how} ({username})"[:255],
+                     {"streams": changed, "stream": kind})
+    if res.admin_rejected:
+        record_audit(user, "nvr_login", site, f"Atur codec NVR {site} ditolak: username atau password {username} salah",
+                     {"event": "rejected", "login_user": username})
     return text
 
 
+def set_codecs(site, user, username, password, main=True, sub=True, fix_main=None, fix_sub=None, now=None):
+    """Form "Atur codec NVR" (Admin): main-stream ke H.265+ dan/atau sub-stream ke H.264.
+
+    Password hanya dipakai di memori. Login ditolak dibatasi sama seperti Login ulang NVR.
+    """
+    from . import nvr_codec
+
+    now = now or timezone.now()
+    if recent_rejects(site, now) >= MAX_REJECTS:
+        return Outcome(False, f"Login ke NVR ini sudah {MAX_REJECTS} kali ditolak dalam 30 menit terakhir. "
+                              "Tunggu dulu supaya NVR tidak mengunci IP server, lalu periksa lagi username dan password.",
+                       blocked=True)
+    parts = []
+    before = recent_rejects(site, now)
+    if main:
+        parts.append(fix_codec(site, user, username, password, fix_main, nvr_codec.MAIN, "Atur codec NVR"))
+    # Main-stream sudah ditolak login: jangan coba lagi untuk sub-stream (satu kali coba saja).
+    if sub and recent_rejects(site, now) == before:
+        parts.append(fix_codec(site, user, username, password, fix_sub, nvr_codec.SUB, "Atur codec NVR"))
+    if recent_rejects(site, now) > before:
+        return Outcome(False, f"Username atau password {username} ditolak NVR. Periksa lagi (login dicoba satu kali saja).")
+    text = "; ".join(parts)
+    ok = not any("belum diubah" in p or "gagal diubah" in p for p in parts)
+    return Outcome(ok, text[:1].upper() + text[1:] + ".")
+
+
 def relogin(site, user, username, password, monitor_creds, allow_temp=False, setup=None, poll=None, now=None,
-            codec=None):
+            codec=None, main_h265=False, codec_main=None):
     """Login ulang NVR site ini. Password hanya dipakai di memori, kecuali akun sementara dipilih."""
     from . import nvr_admin
     from .services import record_audit
@@ -246,6 +278,8 @@ def relogin(site, user, username, password, monitor_creds, allow_temp=False, set
         clear(site, user, "akun monitor sudah dibuat dan bisa login")
         _apply(site, res.poll, user, f"lewat Login ulang NVR ({username})", now)
         codec_text = fix_codec(site, user, username, password, codec)
+        if main_h265:
+            codec_text += ". Rekaman: " + fix_codec(site, user, username, password, codec_main, "main")
         return Outcome(True, f"Akun monitor siap ({res.message}). Kamera sudah dibaca ulang. Live video: {codec_text}.",
                        sn_note=sn_note(site, res.poll))
 

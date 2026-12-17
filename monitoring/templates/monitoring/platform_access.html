@@ -1,0 +1,50 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Platform Access · Hik-Connect{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <p class="small"><a href="{% url 'site_list' %}">← Kelola Site</a></p>
+    <h1>Platform Access · Hik-Connect</h1>
+    <p class="sub">Status registrasi Hik-Connect tiap NVR, sama seperti menu Akses Platform di web NVR. Dibaca otomatis tiap 5 menit, baca-saja, tanpa mengubah pengaturan NVR.</p>
+  </div>
+</div>
+
+<div class="toolbar" style="justify-content:space-between">
+  <div class="seg" role="tablist" aria-label="Filter status Hik-Connect">
+    {% for k, label, n in filters %}
+    <a role="tab" href="?f={{ k }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" aria-selected="{% if f == k %}true{% else %}false{% endif %}" class="{% if f == k %}on{% endif %}">{{ label }} · <span class="m">{{ n }}</span></a>
+    {% endfor %}
+  </div>
+  <form method="get" class="search" role="search" style="max-width:360px">
+    <input type="hidden" name="f" value="{{ f }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Cari outlet, router, atau ID site" aria-label="Cari outlet, router, atau ID site">
+  </form>
+</div>
+
+<div class="tablewrap">
+  <table class="t">
+    <thead><tr>
+      <th scope="col">Router</th><th scope="col">Outlet</th><th scope="col">Web NVR</th>
+      <th scope="col">Hik-Connect</th><th scope="col">Sejak</th><th scope="col">Offline 30 hari</th>
+      <th scope="col">Server</th><th scope="col">Dicek</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="m">{{ r.site.router_number }}</td>
+        <th scope="row"><a class="site-link" href="{% url 'site_detail' r.site.pk %}?dari=sites#hik-connect">{{ r.site.name|default:"(tanpa nama)" }}</a><div class="tiny muted m">{{ r.site.site_id }}</div></th>
+        <td>{% if r.nvr == "online" %}<span class="st-on">ONLINE</span>{% elif r.nvr == "offline" %}<span class="st-off">OFFLINE</span>{% elif r.nvr == "inactive" %}<span class="st-ina">NONAKTIF</span>{% else %}<span class="st-unk">BELUM TERVERIFIKASI</span>{% endif %}</td>
+        <td>{% if r.key == "online" %}<span class="st-on">ONLINE</span>{% elif r.key == "offline" %}<span class="st-off">OFFLINE</span>{% else %}<span class="small muted">{{ r.text }}</span>{% endif %}</td>
+        <td class="m small">{% if r.since %}{{ r.since|date:"d M H.i" }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="m{% if r.offline_30 %} warn{% endif %}">{{ r.offline_30 }}×</td>
+        <td class="m small">{% if r.row and r.row.server %}{{ r.row.server }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="m small">{% if r.row %}{{ r.row.checked_at|date:"d M H.i" }}{% else %}<span class="faint">—</span>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8" class="empty">Tidak ada site yang cocok.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="tiny muted">Hanya site dengan cek kamera aktif yang dibaca, memakai akun monitor NVR. "Akun monitor tidak punya izin" berarti akun monitor belum boleh membaca pengaturan jaringan di NVR itu. Kode verifikasi Hik-Connect tidak dibaca dan tidak disimpan.</p>
+{% endblock %}

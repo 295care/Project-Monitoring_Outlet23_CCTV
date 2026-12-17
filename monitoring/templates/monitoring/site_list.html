@@ -6,7 +6,7 @@
     <h1>Kelola Site</h1>
     <p class="sub">Inventaris dan pengaturan outlet. Status online/offline dicek otomatis. Password NVR tidak disimpan di sini.</p>
   </div>
-  {% if user_is_admin %}<a class="btn primary" href="{% url 'site_create' %}">+ Tambah site</a>{% endif %}
+  {% if user_is_admin %}<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="{% url 'platform_access' %}">Platform Access</a><a class="btn primary" href="{% url 'site_create' %}">+ Tambah site</a></div>{% endif %}
 </div>
 
 <div class="cols">

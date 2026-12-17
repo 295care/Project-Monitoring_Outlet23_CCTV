@@ -62,6 +62,7 @@ diganti saat login pertama. Login salah 5 kali mengunci akun 30 menit.
 | Kelola alasan offline | – | – | ya |
 | Kelola pengguna | – | – | ya |
 | Laporan PDF/CSV (offline, daftar NVR) | – | – | ya |
+| Platform Access (status Hik-Connect tiap NVR) | – | – | ya |
 
 ### Laporan (Admin)
 

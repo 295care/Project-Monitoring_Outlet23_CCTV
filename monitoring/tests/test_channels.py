@@ -52,6 +52,8 @@ class FakeNvr(BaseHTTPRequestHandler):
 
     attempts = 0
     picture_forbidden = False
+    ezviz = None       # isi XML Hik-Connect; None = jawab ezviz_code
+    ezviz_code = 404
 
     def do_GET(self):
         auth = self.headers.get("Authorization", "")
@@ -79,6 +81,13 @@ class FakeNvr(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             body, ctype = JPEG, "image/jpeg"
+        elif self.path.endswith("/Network/EZVIZ"):
+            if self.ezviz is None:
+                self.send_response(self.ezviz_code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = self.ezviz.encode()
         elif "/InputProxy/channels/" in self.path and "/portal/" in self.path:
             self.send_response(404)  # alamat pertama tidak didukung: harus jatuh ke alamat kedua
             self.send_header("Content-Length", "0")

@@ -32,6 +32,24 @@
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>
+    {% if user_is_admin and site.channel_check %}
+    <div class="box" id="hik-connect">
+      <h2 class="panel-title">Hik-Connect (Akses Platform)</h2>
+      {% if hik %}
+      <dl class="kv m" style="margin:10px 0 0">
+        <dt>Status</dt><dd>{% if hik.state == "online" %}<span class="st-on">ONLINE</span>{% elif hik.state == "offline" %}<span class="st-off">OFFLINE</span>{% else %}<span class="small muted">{{ hik.get_state_display }}</span>{% endif %} <span class="tiny muted">sejak {{ hik.since|date:"d M H.i" }} WIB</span></dd>
+        <dt>Server</dt><dd class="small">{{ hik.server|default:"—" }}</dd>
+        <dt>Dicek</dt><dd class="small">{{ hik.checked_at|date:"d M H.i" }} WIB</dd>
+      </dl>
+      {% if hik_events %}
+      <ul class="list small" style="margin-top:8px">{% for e in hik_events %}
+        <li style="display:block"><span class="m">{{ e.started_at|date:"d M H.i" }}</span> → {% if e.ended_at %}<span class="m">{{ e.ended_at|date:"d M H.i" }}</span>{% else %}<span class="crit">masih offline</span>{% endif %}</li>
+      {% endfor %}</ul>
+      {% endif %}
+      {% else %}<p class="small muted" style="margin:8px 0 0">Belum terbaca. Status dibaca bersama cek kamera tiap 5 menit.</p>{% endif %}
+      <p class="tiny" style="margin:8px 0 0"><a href="{% url 'platform_access' %}">Lihat semua site →</a></p>
+    </div>
+    {% endif %}
     {% if fill_on %}
     <div class="box fill-box" id="data-kamera">
       <h2 class="panel-title">Data kamera belum lengkap <span class="fill-badge">{% if fill %}{{ fill.get_state_display|lower }}{% else %}menunggu diambil{% endif %}</span></h2>

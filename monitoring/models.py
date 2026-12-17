@@ -647,3 +647,44 @@ class NvrTempLogin(models.Model):
 
     def __str__(self):
         return f"{self.site} · akun sementara {self.username}"
+
+
+class HikConnectStatus(models.Model):
+    """Status Hik-Connect (Akses Platform) NVR, dibaca server dari /ISAPI/System/Network/EZVIZ.
+
+    Hanya status yang disimpan: aktif atau tidak, alamat server, dan terdaftar (online) atau tidak.
+    Kode verifikasi Hik-Connect tidak dibaca dan tidak disimpan.
+    """
+
+    ONLINE, OFFLINE, DISABLED, NO_ACCESS, UNSUPPORTED = "online", "offline", "disabled", "no_access", "unsupported"
+    STATES = [
+        (ONLINE, "Online"),
+        (OFFLINE, "Offline"),
+        (DISABLED, "Tidak diaktifkan"),
+        (NO_ACCESS, "Akun monitor tidak punya izin"),
+        (UNSUPPORTED, "Tidak didukung NVR"),
+    ]
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="hik_connect")
+    state = models.CharField(max_length=12, choices=STATES)
+    server = models.CharField(max_length=120, blank=True)
+    since = models.DateTimeField(help_text="Sejak kapan status ini berlaku.")
+    checked_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.site} · Hik-Connect {self.get_state_display()}"
+
+
+class HikConnectEvent(models.Model):
+    """Riwayat Hik-Connect offline (NVR aktif Hik-Connect tapi tidak terdaftar ke server)."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="hik_connect_events")
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    def duration(self, now=None):
+        return (self.ended_at or now or timezone.now()) - self.started_at
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [models.Index(fields=["site", "-started_at"])]

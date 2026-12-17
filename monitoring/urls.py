@@ -10,6 +10,7 @@ urlpatterns = [
     path("api/sites/<int:pk>/catatan/", views.offline_note_api, name="offline_note_api"),
     path("api/sites/<int:pk>/catatan/hapus/", views.offline_note_remove, name="offline_note_remove"),
     path("sites/", views.site_list, name="site_list"),
+    path("sites/platform-access/", views.platform_access, name="platform_access"),
     path("sites/tambah/", views.site_create, name="site_create"),
     path("sites/<int:pk>/", views.site_detail, name="site_detail"),
     path("sites/<int:pk>/edit/", views.site_edit, name="site_edit"),

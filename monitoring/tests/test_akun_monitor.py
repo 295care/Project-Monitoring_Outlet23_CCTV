@@ -142,7 +142,9 @@ class AkunMonitorTests(TestCase):
         xml = nvr_admin.enable_live_view(PERM_XML)
         self.assertNotIn("ns0:", xml)
         self.assertEqual(xml.count("<preview>true</preview>"), 4)  # lokal + remote + 2 kanal
-        self.assertIn("<playBack>false</playBack>", xml)
+        # Playback ikut dinyalakan untuk "Putar 30 detik terakhir" (lokal tidak disentuh).
+        self.assertEqual(xml.count("<playBack>true</playBack>"), 3)  # remote + 2 kanal
+        self.assertNotIn("<playBack>false</playBack>", xml)
 
     def test_creates_account_sets_live_view_and_enables_site(self):
         out = self.run_cmd(["Admin-Rahasia1"])

@@ -373,7 +373,8 @@ def save_result(site, result, now=None):
                 if c.online:
                     ChannelEvent.objects.filter(site=site, channel=c.channel, ended_at__isnull=True).update(ended_at=now)
                 else:
-                    ChannelEvent.objects.create(site=site, channel=c.channel, name=c.name, detail=detail, started_at=now)
+                    ChannelEvent.objects.create(site=site, channel=c.channel, name=c.name, detail=detail,
+                                                started_at=now, last_seen_at=row.checked_at)
             row.name, row.camera_ip, row.protocol = c.name, c.camera_ip[:60], c.protocol[:20]
             row.online, row.detail, row.checked_at = c.online, detail[:40], now
             if c.serial and c.info_read:

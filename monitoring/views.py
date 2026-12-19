@@ -8,12 +8,12 @@ from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import dateformat, timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from . import autofill, channels, hikconnect, nvr_login
+from . import autofill, channels, hikconnect, kamera_terakhir, nvr_login
 from . import history as hist
 from . import quality
 from . import reports
@@ -273,10 +273,15 @@ def _channel_ctx(site):
         return {}
     rows = list(site.channels.all())
     alias = channels.aliases(site)
+    last = kamera_terakhir.last_snapshots(site)
+    open_events = {e.channel: e.pk for e in site.channel_events.filter(ended_at__isnull=True).order_by("started_at")}
     for r in rows:
         r.label = alias.get(r.channel) or r.name
         r.alias = alias.get(r.channel, "")
         r.sn_label = channels.camera_short(r.camera_serial)
+        # Kamera mati: gambar terakhir saat masih hidup + kejadian untuk tombol "Putar 30 detik terakhir".
+        r.last_at = last.get(r.channel) if not r.online else None
+        r.event_id = open_events.get(r.channel) if not r.online else None
     used = {r.channel for r in rows}
     empty = [n for n in range(1, (site.channel_capacity or 0) + 1) if n not in used]
     poll = ChannelPoll.objects.filter(site=site).first()
@@ -342,9 +347,53 @@ def site_channel_snapshot(request, pk, ch):
     except channels.SnapshotError as e:
         return HttpResponse(str(e), status=e.status if e.status in (401, 403) else 502,
                             content_type="text/plain; charset=utf-8")
+    if not is_live and request.GET.get("hd") != "1":
+        kamera_terakhir.store_from_view(site, ch, data)  # sekalian jadi gambar terakhir kanal ini
     resp = HttpResponse(data, content_type="image/jpeg")
     resp["Cache-Control"] = "private, no-store"
     resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@viewer_required
+def site_channel_last(request, pk, ch):
+    """Gambar terakhir kanal saat kamera masih hidup (tersimpan di server, tanpa menghubungi NVR)."""
+    from .models import ChannelSnapshot
+
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    snap = get_object_or_404(ChannelSnapshot, site=site, channel=ch)
+    resp = HttpResponse(bytes(snap.image), content_type="image/jpeg")
+    resp["Cache-Control"] = "private, max-age=300"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@viewer_required
+@never_cache
+def site_channel_clip(request, pk, event_id):
+    """Rekaman 30 detik terakhir sebelum kamera mati (MP4), diambil dari HDD NVR saat diminta."""
+    from .models import ChannelClip, ChannelEvent
+
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    event = get_object_or_404(ChannelEvent, pk=event_id, site=site)
+    text = "text/plain; charset=utf-8"
+    clip = ChannelClip.objects.filter(event=event).first()
+    if clip is None:
+        if not site.probe_target:
+            return HttpResponse("Alamat publik site ini belum diisi.", status=404, content_type=text)
+        creds = channels.credentials()
+        if creds is None:
+            return HttpResponse("Akun monitor NVR belum diatur di server.", status=503, content_type=text)
+        try:
+            clip = kamera_terakhir.clip_for(site, event, nvr_login.creds_for(site, creds))
+        except kamera_terakhir.ClipError as e:
+            return HttpResponse(str(e), status=e.status if e.status in (401, 403, 404, 409, 503) else 502,
+                                content_type=text)
+    resp = HttpResponse(bytes(clip.video), content_type="video/mp4")
+    resp["Cache-Control"] = "private, no-store"
+    resp["X-Content-Type-Options"] = "nosniff"
+    resp["X-Clip-Start"] = dateformat.format(timezone.localtime(clip.clip_start), "j M Y H.i.s")
+    resp["X-Clip-End"] = dateformat.format(timezone.localtime(clip.clip_end), "H.i.s")
     return resp
 
 

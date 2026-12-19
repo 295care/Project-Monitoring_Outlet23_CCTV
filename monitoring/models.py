@@ -584,6 +584,9 @@ class ChannelEvent(models.Model):
     detail = models.CharField(max_length=40, blank=True)
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)
+    # Terakhir terlihat online (cek sebelumnya). Kamera putus di antara waktu ini dan started_at;
+    # dipakai untuk mencari rekaman 30 detik terakhir di NVR.
+    last_seen_at = models.DateTimeField(null=True, blank=True)
     # Notifikasi Telegram: kapan "kamera mati" dan "kamera pulih" terkirim.
     alert_sent_at = models.DateTimeField(null=True, blank=True)
     recovery_sent_at = models.DateTimeField(null=True, blank=True)
@@ -596,6 +599,35 @@ class ChannelEvent(models.Model):
     class Meta:
         ordering = ["-started_at"]
         indexes = [models.Index(fields=["site", "-started_at"])]
+
+
+class ChannelSnapshot(models.Model):
+    """Gambar terakhir satu kanal saat kamera masih hidup (sub-stream, diambil tiap ~10 menit).
+
+    Hanya satu gambar per kanal yang disimpan (selalu ditimpa yang terbaru). Saat kamera mati,
+    gambar ini ditampilkan di kartu kanal supaya teknisi tahu titik mana yang mati.
+    """
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="channel_snapshots")
+    channel = models.PositiveSmallIntegerField()
+    image = models.BinaryField()
+    taken_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "channel"], name="unique_site_channel_snapshot")]
+
+
+class ChannelClip(models.Model):
+    """Rekaman 30 detik sebelum kamera mati, diambil dari HDD NVR hanya saat tombolnya diklik.
+
+    Disimpan supaya klik berikutnya tidak mengunduh ulang dari NVR; dibuang setelah 30 hari.
+    """
+
+    event = models.OneToOneField(ChannelEvent, on_delete=models.CASCADE, related_name="clip")
+    video = models.BinaryField()
+    clip_start = models.DateTimeField()
+    clip_end = models.DateTimeField()
+    created_at = models.DateTimeField(default=timezone.now)
 
 
 class ChannelAlias(models.Model):

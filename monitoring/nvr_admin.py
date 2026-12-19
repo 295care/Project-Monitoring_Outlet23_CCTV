@@ -8,7 +8,8 @@ Langkah per NVR:
 1. Login admin dan baca daftar akun (/ISAPI/Security/users). Login ditolak -> berhenti di NVR itu
    (satu kali coba saja, supaya NVR tidak mengunci IP server).
 2. Akun monitor belum ada -> dibuat dengan level Viewer. Sudah ada -> passwordnya tidak diubah.
-3. Izin akun monitor: Remote Live View dinyalakan untuk semua kanal (/ISAPI/Security/UserPermission).
+3. Izin akun monitor: Remote Live View dan Remote Playback (untuk "Putar 30 detik terakhir")
+   dinyalakan untuk semua kanal (/ISAPI/Security/UserPermission).
 4. Uji login dengan akun monitor (baca status kanal).
 """
 
@@ -106,17 +107,22 @@ def _child(node, name, create=False):
 
 
 def enable_live_view(perm_xml):
-    """Nyalakan Remote Live View (semua kanal) di XML UserPermission. Mengembalikan XML baru."""
+    """Nyalakan Remote Live View dan Remote Playback (semua kanal) di XML UserPermission.
+
+    Playback dipakai untuk mengambil rekaman 30 detik sebelum kamera mati (baca-saja). Mengembalikan XML baru.
+    """
     root = ET.fromstring(perm_xml)
     if root.tag.startswith("{"):
         ET.register_namespace("", root.tag[1: root.tag.index("}")])
     remote = _child(root, "remotePermission")
     if remote is None:
         raise NvrError("format izin akun tidak dikenali (remotePermission tidak ada)")
-    _child(remote, "preview", create=True).text = "true"
+    for name in ("preview", "playBack"):
+        _child(remote, name, create=True).text = "true"
     for node in remote.iter():
         if channels._local(node.tag) == "videoChannelPermission":
-            _child(node, "preview", create=True).text = "true"
+            for name in ("preview", "playBack"):
+                _child(node, name, create=True).text = "true"
     return ET.tostring(root, encoding="unicode")
 
 

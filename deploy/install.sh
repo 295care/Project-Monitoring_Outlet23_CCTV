@@ -64,7 +64,7 @@ say "1/9 Memasang paket sistem (Python, PostgreSQL, Nginx, Certbot)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -y -q python3 python3-venv python3-pip postgresql nginx \
-    certbot python3-certbot-nginx git curl dnsutils
+    certbot python3-certbot-nginx git curl dnsutils ffmpeg
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
     || die "Butuh Python 3.11 atau lebih baru. Pilih template Ubuntu 24.04 di hPanel."
 

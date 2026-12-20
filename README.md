@@ -196,6 +196,22 @@ Untuk site yang dipantau per kanal, data kanal diisi otomatis dari NVR setiap 5 
 - **Jumlah kamera** = kanal yang diisi kamera di NVR (kamera terpakai).
 - Di dashboard tampil sebagai `6/6` dengan 8 bar: hijau normal, merah mati, abu-abu putus-putus = kanal kosong ("dari 8 kanal · 2 kosong").
 
+### Gambar terakhir dan rekaman 30 detik sebelum kamera mati
+
+Supaya teknisi tahu titik mana yang mati:
+
+- **Gambar terakhir**: setiap `cek_kanal` (tiap 5 menit) server mengambil foto sub-stream tiap
+  kamera yang hidup, paling sering sekali per 10 menit (sekitar 20-80 KB per kamera). Hanya foto
+  terbaru per kanal yang disimpan. Saat kamera mati, kartu kanal menampilkan foto itu dengan jamnya
+  ("Gambar terakhir · 13 Des 13.55 WIB").
+- **Putar 30 detik terakhir**: tombol di kartu kamera mati. Hanya saat diklik, server mencari
+  rekaman kanal itu di HDD NVR sekitar waktu kamera putus, mengunduh 30 detik terakhirnya, dan
+  mengubahnya jadi MP4 480p (butuh `ffmpeg`, dipasang otomatis oleh `install.sh`/`outlet23-update`).
+  Hasilnya disimpan 30 hari supaya klik berikutnya tidak mengunduh ulang. Kalau rekaman sudah
+  tertimpa (HDD penuh) atau kanal tidak merekam terus, muncul pesan "Rekaman ... tidak ditemukan".
+  Akun monitor di NVR perlu izin **Remote Playback**; `sudo outlet23-akun-monitor` sekarang menyalakannya
+  bersama Live View (jalankan ulang sekali untuk NVR yang akunnya sudah ada).
+
 ## Notifikasi Telegram kamera mati
 
 Grup Telegram tim CMS23 menerima pesan:

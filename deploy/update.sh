@@ -5,6 +5,8 @@ set -e
 cd /srv/outlet23
 echo "==> Mengambil kode terbaru"
 git pull --ff-only
+# ffmpeg: mengubah rekaman NVR jadi MP4 untuk tombol "Putar 30 detik terakhir".
+command -v ffmpeg >/dev/null 2>&1 || { echo "==> Memasang ffmpeg"; apt-get install -y -q ffmpeg >/dev/null || echo "   ffmpeg gagal dipasang; tombol rekaman 30 detik belum bisa dipakai"; }
 echo "==> Memasang paket Python"
 .venv/bin/pip install -q -r requirements-prod.txt
 install -m 755 deploy/outlet23-manage /usr/local/bin/outlet23-manage

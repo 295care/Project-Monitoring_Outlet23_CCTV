@@ -349,6 +349,7 @@ def save_result(site, result, now=None):
         poll.checked_at, poll.ok, poll.error = now, result.ok, result.error
         poll.retry_after = now + AUTH_PAUSE if result.auth_rejected else None
         poll.save()
+        track_outage(site, result, now)
         if not result.ok:
             return poll
         if result.serial:
@@ -386,6 +387,29 @@ def save_result(site, result, now=None):
             ChannelEvent.objects.filter(site=site, channel__in=gone, ended_at__isnull=True).update(ended_at=now)
             ChannelStatus.objects.filter(site=site, channel__in=gone).delete()
     return poll
+
+
+def track_outage(site, result, now):
+    """Catat NVR offline (tidak bisa dihubungi) dan tutup lagi begitu NVR terbaca."""
+    from .models import NvrOutage
+
+    if result.ok:
+        NvrOutage.objects.filter(site=site, ended_at__isnull=True).update(ended_at=now)
+        return
+    if not (result.error or "").startswith("NVR tidak bisa dihubungi"):
+        return  # login ditolak, jawaban aneh: NVR masih hidup
+    if NvrOutage.objects.filter(site=site, ended_at__isnull=True).exists():
+        return
+    seen = ChannelStatus.objects.filter(site=site).order_by("-checked_at").values_list("checked_at", flat=True).first()
+    if seen is None:
+        return  # belum pernah terbaca, tidak ada kamera yang bisa ditampilkan
+    NvrOutage.objects.create(site=site, started_at=now, last_seen_at=seen)
+
+
+def open_outage(site):
+    from .models import NvrOutage
+
+    return NvrOutage.objects.filter(site=site, ended_at__isnull=True).first()
 
 
 def sync_serial(site, poll, serial, model, now):

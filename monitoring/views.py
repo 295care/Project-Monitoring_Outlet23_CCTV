@@ -275,19 +275,34 @@ def _channel_ctx(site):
     alias = channels.aliases(site)
     last = kamera_terakhir.last_snapshots(site)
     open_events = {e.channel: e.pk for e in site.channel_events.filter(ended_at__isnull=True).order_by("started_at")}
+    poll = ChannelPoll.objects.filter(site=site).first()
+    # Site offline (NVR tidak bisa dihubungi): semua kanal tampil dengan gambar terakhir.
+    outage = channels.open_outage(site) if poll and not poll.ok else None
+    # Setelah NVR online lagi, rekaman sebelum NVR offline masih bisa diputar beberapa hari.
+    past = None if outage else (site.nvr_outages.filter(ended_at__isnull=False,
+                                                      started_at__gte=timezone.now() - kamera_terakhir.OUTAGE_SHOW)
+                                .first())
     for r in rows:
         r.label = alias.get(r.channel) or r.name
         r.alias = alias.get(r.channel, "")
         r.sn_label = channels.camera_short(r.camera_serial)
-        # Kamera mati: gambar terakhir saat masih hidup + kejadian untuk tombol "Putar 30 detik terakhir".
-        r.last_at = last.get(r.channel) if not r.online else None
-        r.event_id = open_events.get(r.channel) if not r.online else None
+        # Kamera mati: gambar terakhir saat masih hidup + tombol "Putar 30 detik terakhir".
+        r.nvr_down = outage is not None
+        r.last_at = last.get(r.channel) if (outage or not r.online) else None
+        r.event_id = open_events.get(r.channel) if not r.online and not outage else None
+        r.clip_url = ""
+        if outage:
+            r.clip_url = reverse("site_outage_clip", args=[site.pk, outage.pk, r.channel])
+        elif r.event_id:
+            r.clip_url = reverse("site_channel_clip", args=[site.pk, r.event_id])
+        r.past_clip_url = reverse("site_outage_clip", args=[site.pk, past.pk, r.channel]) if past and r.online else ""
     used = {r.channel for r in rows}
     empty = [n for n in range(1, (site.channel_capacity or 0) + 1) if n not in used]
-    poll = ChannelPoll.objects.filter(site=site).first()
     return {
         "chan_on": True,
         "chan_poll": poll,
+        "nvr_outage": outage,
+        "past_outage": past,
         "login_failed": channels.login_failed(poll),
         "temp_login": nvr_login.active(site),
         "sn_from_nvr": bool(poll and channels.same_nvr(site.nvr_sn, poll.nvr_serial)),
@@ -368,16 +383,11 @@ def site_channel_last(request, pk, ch):
     return resp
 
 
-@viewer_required
-@never_cache
-def site_channel_clip(request, pk, event_id):
-    """Rekaman 30 detik terakhir sebelum kamera mati (MP4), diambil dari HDD NVR saat diminta."""
-    from .models import ChannelClip, ChannelEvent
+def _clip_response(site, target, offline=False):
+    from .models import ChannelClip
 
-    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
-    event = get_object_or_404(ChannelEvent, pk=event_id, site=site)
     text = "text/plain; charset=utf-8"
-    clip = ChannelClip.objects.filter(event=event).first()
+    clip = ChannelClip.objects.filter(**kamera_terakhir._clip_filter(target)).first()
     if clip is None:
         if not site.probe_target:
             return HttpResponse("Alamat publik site ini belum diisi.", status=404, content_type=text)
@@ -385,9 +395,13 @@ def site_channel_clip(request, pk, event_id):
         if creds is None:
             return HttpResponse("Akun monitor NVR belum diatur di server.", status=503, content_type=text)
         try:
-            clip = kamera_terakhir.clip_for(site, event, nvr_login.creds_for(site, creds))
+            clip = kamera_terakhir.clip_for(site, target, nvr_login.creds_for(site, creds))
         except kamera_terakhir.ClipError as e:
-            return HttpResponse(str(e), status=e.status if e.status in (401, 403, 404, 409, 503) else 502,
+            msg = str(e)
+            if offline and "tidak bisa dihubungi" in msg:
+                msg = ("NVR masih offline, jadi rekaman belum bisa diambil. Rekamannya tetap tersimpan di HDD NVR: "
+                       "tombol ini tetap ada beberapa hari setelah NVR online lagi.")
+            return HttpResponse(msg, status=e.status if e.status in (401, 403, 404, 409, 503) else 502,
                                 content_type=text)
     resp = HttpResponse(bytes(clip.video), content_type="video/mp4")
     resp["Cache-Control"] = "private, no-store"
@@ -395,6 +409,30 @@ def site_channel_clip(request, pk, event_id):
     resp["X-Clip-Start"] = dateformat.format(timezone.localtime(clip.clip_start), "j M Y H.i.s")
     resp["X-Clip-End"] = dateformat.format(timezone.localtime(clip.clip_end), "H.i.s")
     return resp
+
+
+@viewer_required
+@never_cache
+def site_channel_clip(request, pk, event_id):
+    """Rekaman 30 detik terakhir sebelum kamera mati (MP4), diambil dari HDD NVR saat diminta."""
+    from .models import ChannelEvent
+
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    event = get_object_or_404(ChannelEvent, pk=event_id, site=site)
+    return _clip_response(site, event)
+
+
+@viewer_required
+@never_cache
+def site_outage_clip(request, pk, outage_id, ch):
+    """Rekaman 30 detik terakhir satu kanal sebelum NVR (seluruh site) offline."""
+    from .models import NvrOutage
+
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    outage = get_object_or_404(NvrOutage, pk=outage_id, site=site)
+    if not site.channels.filter(channel=ch).exists():
+        return HttpResponse(status=404)
+    return _clip_response(site, kamera_terakhir.OutageChannel(outage, ch), offline=outage.ended_at is None)
 
 
 @require_POST

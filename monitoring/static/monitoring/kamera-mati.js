@@ -11,6 +11,8 @@
     var video = snap && snap.querySelector(".clip-video");
     var msg = card.querySelector(".clip-msg");
     if (!video) return;
+    // Jangan membuka foto besar (snapshot.js) saat kontrol video diklik.
+    video.addEventListener("click", function (e) { e.stopPropagation(); });
     var loaded = false, busy = false;
 
     function say(text, bad) {

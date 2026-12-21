@@ -288,3 +288,83 @@ class FakeNvrClipTests(TestCase):
         dl = [b for k, b in self.seen if k == "download"][-1]
         self.assertIn(f"starttime={(start.astimezone(UTC) + timedelta(hours=7)):%Y%m%dT%H%M%S}Z", dl)
         self.assertIn("&amp;name=7", dl)
+
+
+class NvrOfflineTests(TestCase):
+    """Site offline keseluruhan: gambar terakhir dan rekaman 30 detik per kanal."""
+
+    def setUp(self):
+        cache.clear()
+        self.site = make_site()
+        self.t0 = timezone.now() - timedelta(minutes=30)
+        channels.save_result(self.site, result(True), now=self.t0)
+        kt.store(self.site, 1, JPEG, self.t0)
+        self.down = channels.PollResult(ok=False, error="NVR tidak bisa dihubungi: timed out")
+        u = User.objects.create_user("op", password="x-pass-12345")
+        u.groups.add(Group.objects.get(name=OPERATOR))
+        self.client.force_login(u)
+
+    def test_outage_opened_and_closed(self):
+        from monitoring.models import NvrOutage
+        channels.save_result(self.site, self.down, now=self.t0 + timedelta(minutes=5))
+        channels.save_result(self.site, self.down, now=self.t0 + timedelta(minutes=10))
+        o = NvrOutage.objects.get()
+        self.assertEqual((o.started_at, o.last_seen_at), (self.t0 + timedelta(minutes=5), self.t0))
+        self.assertIsNone(o.ended_at)
+        self.assertEqual(ChannelEvent.objects.count(), 0)   # bukan kamera mati, tidak ada notifikasi kamera
+        channels.save_result(self.site, result(True), now=self.t0 + timedelta(minutes=15))
+        o.refresh_from_db()
+        self.assertEqual(o.ended_at, self.t0 + timedelta(minutes=15))
+
+    def test_login_rejected_is_not_outage(self):
+        from monitoring.models import NvrOutage
+        channels.save_result(self.site, channels.PollResult(ok=False, error="Login ditolak", auth_rejected=True))
+        self.assertFalse(NvrOutage.objects.exists())
+
+    def test_detail_shows_last_image_and_buttons_for_all_channels(self):
+        from monitoring.models import NvrOutage
+        channels.save_result(self.site, self.down, now=self.t0 + timedelta(minutes=5))
+        o = NvrOutage.objects.get()
+        r = self.client.get(reverse("site_detail", args=[self.site.pk]))
+        self.assertContains(r, "NVR tidak bisa dihubungi sejak", count=2)
+        self.assertContains(r, reverse("site_channel_last", args=[self.site.pk, 1]))
+        self.assertContains(r, "NVR offline")   # CH2 belum punya gambar
+        for ch in (1, 2):
+            self.assertContains(r, reverse("site_outage_clip", args=[self.site.pk, o.pk, ch]))
+        self.assertNotContains(r, "data-snap=")  # tidak mencoba memuat foto dari NVR yang mati
+        self.assertNotContains(r, "Live Grid")
+
+    def test_clip_message_while_nvr_still_offline(self):
+        from monitoring.models import NvrOutage
+        channels.save_result(self.site, self.down, now=self.t0 + timedelta(minutes=5))
+        o = NvrOutage.objects.get()
+
+        def fake(site, target, creds):
+            raise kt.ClipError("NVR tidak bisa dihubungi")
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_USER": "m", "NVR_MONITOR_PASSWORD": "p"}), \
+                mock.patch.object(kt, "fetch_clip", fake):
+            r = self.client.get(reverse("site_outage_clip", args=[self.site.pk, o.pk, 1]))
+        self.assertEqual(r.status_code, 502)
+        self.assertContains(r, "NVR masih offline", status_code=502)
+
+    def test_clip_after_recovery_uses_outage_window(self):
+        from monitoring.models import NvrOutage
+        channels.save_result(self.site, self.down, now=self.t0 + timedelta(minutes=5))
+        channels.save_result(self.site, result(True), now=self.t0 + timedelta(minutes=20))
+        o = NvrOutage.objects.get()
+        r = self.client.get(reverse("site_detail", args=[self.site.pk]))
+        self.assertContains(r, "30 detik sebelum NVR offline")
+        seen = []
+
+        def fake(site, target, creds):
+            seen.append(kt.search_window(target))
+            return b"MP4" * 500, target.started_at - timedelta(seconds=30), target.started_at
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_USER": "m", "NVR_MONITOR_PASSWORD": "p"}), \
+                mock.patch.object(kt, "fetch_clip", fake):
+            r = self.client.get(reverse("site_outage_clip", args=[self.site.pk, o.pk, 2]))
+            r2 = self.client.get(reverse("site_outage_clip", args=[self.site.pk, o.pk, 2]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(seen, [(self.t0 - timedelta(minutes=2), self.t0 + timedelta(minutes=6))])
+        self.assertEqual(ChannelClip.objects.get().channel, 2)
+        self.assertEqual(self.client.get(reverse("site_outage_clip", args=[self.site.pk, o.pk, 9])).status_code, 404)

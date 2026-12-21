@@ -43,6 +43,8 @@ CLIP_MAX = 40_000_000          # batas unduhan dari NVR (main stream 30 detik bi
 CLIP_DEADLINE = 35             # detik; unduhan dari NVR (gunicorn/nginx memutus di 60 detik)
 FFMPEG_TIMEOUT = 20
 CLIP_KEEP = timedelta(days=30)
+# Tombol rekaman sebelum NVR offline masih tampil sekian lama setelah NVR online lagi.
+OUTAGE_SHOW = timedelta(days=3)
 # Kalau waktu kamera terakhir hidup tidak diketahui, cari rekaman sejauh ini sebelum kamera tercatat mati.
 SEARCH_BACK = timedelta(minutes=10)
 
@@ -348,8 +350,31 @@ def search_window(event):
     return since, event.started_at + timedelta(minutes=1)
 
 
+class OutageChannel:
+    """Satu kanal saat NVR offline; bentuknya sama dengan ChannelEvent untuk pencarian rekaman."""
+
+    def __init__(self, outage, channel):
+        self.outage, self.channel = outage, channel
+        self.started_at, self.last_seen_at = outage.started_at, outage.last_seen_at
+
+
+def _clip_filter(target):
+    if isinstance(target, OutageChannel):
+        return {"outage": target.outage, "channel": target.channel}
+    return {"event": target}
+
+
+def _key(target):
+    if isinstance(target, OutageChannel):
+        return f"o{target.outage.pk}c{target.channel}"
+    return f"e{target.pk}"
+
+
 def fetch_clip(site, event, creds, now=None):
-    """Unduh dan ubah rekaman 30 detik terakhir sebelum event. Mengembalikan (mp4, mulai, selesai)."""
+    """Unduh dan ubah rekaman 30 detik terakhir sebelum event (ChannelEvent atau OutageChannel).
+
+    Mengembalikan (mp4, mulai, selesai).
+    """
     base = f"http://{site.probe_target}"
     opener = channels._opener(base, creds)
     since, until = search_window(event)
@@ -362,17 +387,18 @@ def clip_for(site, event, creds, fetch=None):
     """ChannelClip untuk event; diambil dari NVR kalau belum ada. Melempar ClipError."""
     from django.core.cache import cache
 
-    clip = ChannelClip.objects.filter(event=event).first()
+    clip = ChannelClip.objects.filter(**_clip_filter(event)).first()
     if clip:
         return clip
-    err = cache.get(f"clip-err:{event.pk}")
+    key = _key(event)
+    err = cache.get(f"clip-err:{key}")
     if err:
         raise ClipError(err, 404, keep=True)
     now = timezone.now()
     poll = ChannelPoll.objects.filter(site=site).first()
     if poll and poll.retry_after and poll.retry_after > now:
         raise ClipError("Login akun monitor ditolak NVR, dicoba lagi nanti", 401)
-    lock = f"clip-lock:{event.pk}"
+    lock = f"clip-lock:{key}"
     if not cache.add(lock, 1, CLIP_DEADLINE + FFMPEG_TIMEOUT + 15):
         raise ClipError("Rekaman sedang diambil dari NVR, tunggu sebentar", 409)
     try:
@@ -382,10 +408,10 @@ def clip_for(site, event, creds, fetch=None):
             if e.status == 401 and poll:
                 ChannelPoll.objects.filter(pk=poll.pk).update(retry_after=now + channels.AUTH_PAUSE)
             if e.keep:
-                cache.set(f"clip-err:{event.pk}", str(e), 600)
+                cache.set(f"clip-err:{key}", str(e), 600)
             raise
         clip, _ = ChannelClip.objects.update_or_create(
-            event=event, defaults={"video": video, "clip_start": start, "clip_end": end, "created_at": now})
+            **_clip_filter(event), defaults={"video": video, "clip_start": start, "clip_end": end, "created_at": now})
         return clip
     finally:
         cache.delete(lock)

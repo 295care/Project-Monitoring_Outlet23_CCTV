@@ -23,6 +23,8 @@ urlpatterns = [
     path("sites/<int:pk>/kanal/<int:ch>/foto.jpg", views.site_channel_snapshot, name="site_channel_snapshot"),
     path("sites/<int:pk>/kanal/<int:ch>/terakhir.jpg", views.site_channel_last, name="site_channel_last"),
     path("sites/<int:pk>/kamera-mati/<int:event_id>/rekaman.mp4", views.site_channel_clip, name="site_channel_clip"),
+    path("sites/<int:pk>/nvr-offline/<int:outage_id>/kanal/<int:ch>/rekaman.mp4", views.site_outage_clip,
+         name="site_outage_clip"),
     path("kamera/<int:pk>/", views.site_cameras, name="site_cameras"),
     path("live/auth/", views.live_auth, name="live_auth"),
     path("history/", views.history, name="history"),

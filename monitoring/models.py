@@ -617,17 +617,41 @@ class ChannelSnapshot(models.Model):
         constraints = [models.UniqueConstraint(fields=["site", "channel"], name="unique_site_channel_snapshot")]
 
 
+class NvrOutage(models.Model):
+    """NVR (seluruh site) tidak bisa dihubungi server, dari hasil cek_kanal.
+
+    Dipakai untuk gambar terakhir dan rekaman 30 detik terakhir tiap kanal saat site offline.
+    Tidak dihitung sebagai kamera mati (tidak masuk Riwayat kamera mati atau notifikasi kamera).
+    """
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="nvr_outages")
+    started_at = models.DateTimeField()
+    # Terakhir NVR berhasil dibaca; NVR terputus di antara waktu ini dan started_at.
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [models.Index(fields=["site", "-started_at"])]
+
+
 class ChannelClip(models.Model):
-    """Rekaman 30 detik sebelum kamera mati, diambil dari HDD NVR hanya saat tombolnya diklik.
+    """Rekaman 30 detik sebelum kamera mati (event) atau sebelum NVR offline (outage + channel),
+    diambil dari HDD NVR hanya saat tombolnya diklik.
 
     Disimpan supaya klik berikutnya tidak mengunduh ulang dari NVR; dibuang setelah 30 hari.
     """
 
-    event = models.OneToOneField(ChannelEvent, on_delete=models.CASCADE, related_name="clip")
+    event = models.OneToOneField(ChannelEvent, on_delete=models.CASCADE, related_name="clip", null=True, blank=True)
+    outage = models.ForeignKey(NvrOutage, on_delete=models.CASCADE, related_name="clips", null=True, blank=True)
+    channel = models.PositiveSmallIntegerField(default=0)
     video = models.BinaryField()
     clip_start = models.DateTimeField()
     clip_end = models.DateTimeField()
     created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["outage", "channel"], name="unique_outage_channel_clip")]
 
 
 class ChannelAlias(models.Model):

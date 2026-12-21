@@ -209,6 +209,11 @@ Supaya teknisi tahu titik mana yang mati:
   mengubahnya jadi MP4 480p (butuh `ffmpeg`, dipasang otomatis oleh `install.sh`/`outlet23-update`).
   Hasilnya disimpan 30 hari supaya klik berikutnya tidak mengunduh ulang. Kalau rekaman sudah
   tertimpa (HDD penuh) atau kanal tidak merekam terus, muncul pesan "Rekaman ... tidak ditemukan".
+- **Site offline (NVR tidak bisa dihubungi)**: semua kartu kanal menampilkan gambar terakhirnya dan
+  tulisan "NVR tidak bisa dihubungi sejak …", dengan tombol putar 30 detik terakhir per kanal. Selama
+  NVR masih offline rekaman belum bisa diambil (pesan menjelaskannya); setelah NVR online lagi tombol
+  "30 detik sebelum NVR offline" tetap ada di tiap kartu selama 3 hari. Kejadian ini tidak dihitung
+  sebagai kamera mati dan tidak memicu notifikasi kamera.
   Akun monitor di NVR perlu izin **Remote Playback**; `sudo outlet23-akun-monitor` sekarang menyalakannya
   bersama Live View (jalankan ulang sekali untuk NVR yang akunnya sudah ada).
 

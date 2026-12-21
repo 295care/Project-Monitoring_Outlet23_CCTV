@@ -7,7 +7,7 @@
       <span class="tiny muted">status dicek {{ chan_poll.checked_at|date:"H.i" }} WIB</span>
     {% endif %}
     <span class="chan-tools">
-      {% if chan_up %}{% if site.live_port is not None %}<span class="snap-grid-live">
+      {% if chan_up and not nvr_outage %}{% if site.live_port is not None %}<span class="snap-grid-live">
         <button type="button" class="btn small primary" id="snap-grid-btn">▶ Live Grid</button>
         <span class="tiny muted m" id="snap-grid-state" aria-live="polite">Mati</span>
       </span>{% endif %}{% endif %}
@@ -38,13 +38,14 @@
   {% if chan_rows or chan_empty %}
   <div class="chan-grid">
     {% for r in chan_rows %}
-    <div class="cam {% if r.online %}ok{% else %}down{% endif %}">
-      {% if r.online %}<div class="snap"><img data-snap="{% url 'site_channel_snapshot' site.pk r.channel %}"{% if site.live_port is not None %} data-live="s{{ site.pk }}c{{ r.channel }}" data-live-mode="{% if site.live_port %}video{% else %}web{% endif %}"{% endif %} alt="Cuplikan CH{{ r.channel }} {{ r.label }}">{% if site.live_port is not None %}<video class="snap-video" muted playsinline hidden></video><span class="snap-live-badge" hidden></span><button type="button" class="snap-live-btn" aria-label="Live CH{{ r.channel }}" title="Putar/hentikan live di thumbnail">▶</button>{% endif %}<span class="snap-msg">Memuat foto…</span></div>
-      {% else %}<div class="snap off{% if r.last_at %} last{% endif %}">{% if r.last_at %}<img class="snap-last" src="{% url 'site_channel_last' site.pk r.channel %}?t={{ r.last_at|date:'U' }}" alt="Gambar terakhir CH{{ r.channel }} {{ r.label }} sebelum mati" loading="lazy"><span class="snap-last-badge" title="Diambil otomatis saat kamera masih hidup">Gambar terakhir · {{ r.last_at|date:"d M H.i" }} WIB</span>{% else %}<span class="snap-msg">Tidak ada video{% if r.event_id %}<br><span class="tiny">Gambar terakhir belum tersimpan</span>{% endif %}</span>{% endif %}{% if r.event_id %}<video class="clip-video" controls muted playsinline hidden></video>{% endif %}</div>{% endif %}
+    <div class="cam {% if r.nvr_down %}down nvr-down{% elif r.online %}ok{% else %}down{% endif %}">
+      {% if r.online and not r.nvr_down %}<div class="snap"><img data-snap="{% url 'site_channel_snapshot' site.pk r.channel %}"{% if site.live_port is not None %} data-live="s{{ site.pk }}c{{ r.channel }}" data-live-mode="{% if site.live_port %}video{% else %}web{% endif %}"{% endif %} alt="Cuplikan CH{{ r.channel }} {{ r.label }}">{% if site.live_port is not None %}<video class="snap-video" muted playsinline hidden></video><span class="snap-live-badge" hidden></span><button type="button" class="snap-live-btn" aria-label="Live CH{{ r.channel }}" title="Putar/hentikan live di thumbnail">▶</button>{% endif %}<span class="snap-msg">Memuat foto…</span>{% if r.past_clip_url %}<video class="clip-video" controls muted playsinline hidden></video>{% endif %}</div>
+      {% else %}<div class="snap off{% if r.last_at %} last{% endif %}">{% if r.last_at %}<img class="snap-last" src="{% url 'site_channel_last' site.pk r.channel %}?t={{ r.last_at|date:'U' }}" alt="Gambar terakhir CH{{ r.channel }} {{ r.label }} sebelum mati" loading="lazy"><span class="snap-last-badge" title="Diambil otomatis saat kamera masih hidup">Gambar terakhir · {{ r.last_at|date:"d M H.i" }} WIB</span>{% else %}<span class="snap-msg">{% if r.nvr_down %}NVR offline{% else %}Tidak ada video{% endif %}{% if r.clip_url %}<br><span class="tiny">Gambar terakhir belum tersimpan</span>{% endif %}</span>{% endif %}{% if r.clip_url %}<video class="clip-video" controls muted playsinline hidden></video>{% endif %}</div>{% endif %}
       <div class="t"><b class="m">CH{{ r.channel }}</b><span title="{% if r.alias %}Nama di CMS · di NVR: {{ r.name|default:'—' }}{% else %}Nama dari NVR{% endif %}">{{ r.label|default:"—" }}</span></div>
-      <div class="s">{% if r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
+      <div class="s">{% if r.nvr_down %}NVR tidak bisa dihubungi sejak {{ nvr_outage.started_at|date:"d M H.i" }}{% elif r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
       <div class="tiny faint m">{{ r.camera_ip|default:"" }}{% if r.protocol %} · {{ r.protocol }}{% endif %}</div>
-      {% if r.event_id %}<div class="clip-row"><button type="button" class="btn small clip-btn" data-clip="{% url 'site_channel_clip' site.pk r.event_id %}">▶ Putar 30 detik terakhir</button><span class="tiny muted clip-msg" aria-live="polite"></span></div>{% endif %}
+      {% if r.clip_url %}<div class="clip-row"><button type="button" class="btn small clip-btn" data-clip="{{ r.clip_url }}">▶ Putar 30 detik terakhir</button><span class="tiny muted clip-msg" aria-live="polite"></span></div>
+      {% elif r.past_clip_url %}<div class="clip-row"><button type="button" class="btn small clip-btn" data-clip="{{ r.past_clip_url }}" title="Rekaman sebelum NVR offline {{ past_outage.started_at|date:'d M H.i' }}">▶ 30 detik sebelum NVR offline {{ past_outage.started_at|date:"d M H.i" }}</button><span class="tiny muted clip-msg" aria-live="polite"></span></div>{% endif %}
       {% if r.camera_serial %}<div class="tiny m cam-sn" title="SN lengkap: {{ r.camera_serial }}{% if r.camera_model %} · model {{ r.camera_model }}{% endif %}{% if r.camera_firmware %} · firmware {{ r.camera_firmware }}{% endif %}">SN {{ r.sn_label }}{% if r.camera_model %} <span class="faint">· {{ r.camera_model }}</span>{% endif %}</div>
       {% elif r.online %}<div class="tiny faint">SN belum terbaca</div>{% endif %}
     </div>

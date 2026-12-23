@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# Backup database Dashboard CMS Outlet 23: terenkripsi, otomatis tiap malam, dan pemulihan.
+#
+#   sudo outlet23-backup                      # buat backup sekarang
+#   sudo outlet23-backup --daftar             # lihat semua file backup
+#   sudo outlet23-backup --uji [file]         # uji: pulihkan ke database sementara, lalu dibuang
+#   sudo outlet23-backup --pulihkan <file>    # ganti isi database dengan isi file backup
+#   sudo outlet23-backup --kunci              # tampilkan kunci backup (simpan di luar VPS!)
+#   sudo outlet23-backup --pasang             # pasang/perbarui jadwal (otomatis ikut outlet23-update)
+#
+# File ada di /var/backups/outlet23, milik root: aplikasi web hanya bisa membaca (untuk tombol
+# Unduh), tidak bisa mengubah atau menghapus. Isinya dienkripsi AES-256 dengan kunci di
+# /etc/outlet23/backup.key yang hanya bisa dibaca root, jadi file yang diunduh tidak berguna
+# tanpa kunci itu. Pemulihan sengaja tidak ada di website.
+set -euo pipefail
+umask 077
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo outlet23-backup $*"; exit 1; }
+cd /
+
+APP=/srv/outlet23
+APP_USER=outlet23
+ENV_FILE=/etc/outlet23/outlet23.env
+KEY=/etc/outlet23/backup.key
+DIR=/var/backups/outlet23
+REQ_ROOT=/var/lib/outlet23-backup
+REQ_DIR=$REQ_ROOT/minta
+KEEP_DAILY=14          # backup otomatis harian yang disimpan
+KEEP_WEEKLY_DAYS=56    # backup hari Minggu disimpan sejauh ini
+KEEP_MANUAL=5
+MIN_FREE_KB=1048576    # berhenti jika sisa disk di bawah 1 GB
+export TZ=Asia/Jakarta
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'GAGAL: %s\n' "$*" >&2; exit 1; }
+
+env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1 | tr -d "\"'"; }
+
+load_db() {
+    [ -f "$ENV_FILE" ] || die "$ENV_FILE tidak ada. Pasang dashboard dulu (deploy/install.sh)."
+    case "$(env_value DB_ENGINE)" in postgres|postgresql) ;; *) die "Backup ini hanya untuk PostgreSQL (DB_ENGINE=postgresql)." ;; esac
+    DB="$(env_value POSTGRES_DB)"; DB="${DB:-outlet23}"
+    [[ "$DB" =~ ^[a-z_][a-z0-9_]*$ ]] || die "Nama database tidak didukung: $DB"
+}
+
+WORK=""
+RESTORE_DB=""
+UNITS=()
+RECORD=0
+STARTED=""
+TMP_FILE=""
+cleanup() {
+    local code=$?
+    trap - EXIT
+    set +e
+    if [ "$RECORD" = 1 ] && [ "$code" -ne 0 ]; then
+        [ -n "$TMP_FILE" ] && rm -f -- "${DIR:?}/${TMP_FILE:?}"
+        write_status gagal "" "Proses backup berhenti. Lihat log: journalctl -u 'outlet23-backup*' -n 50"
+    fi
+    [ -n "$RESTORE_DB" ] && as_postgres dropdb --if-exists "$RESTORE_DB" >/dev/null 2>&1
+    [ ${#UNITS[@]} -gt 0 ] && systemctl start "${UNITS[@]}"
+    if [ -n "$WORK" ]; then
+        gpgconf --homedir "$WORK/gpg" --kill all >/dev/null 2>&1
+        rm -rf -- "/tmp/outlet23-backup.${WORK##*.}"
+    fi
+    exit "$code"
+}
+trap cleanup EXIT
+
+as_postgres() { runuser -u postgres -- "$@"; }
+as_app() { runuser -u "$APP_USER" -- "$@"; }
+
+prepare() {
+    WORK="$(mktemp -d /tmp/outlet23-backup.XXXXXXXX)"
+    mkdir "$WORK/gpg"
+}
+
+crypt() { gpg --homedir "$WORK/gpg" --batch --quiet --no-tty --pinentry-mode loopback "$@"; }
+decrypt() { crypt --passphrase-file "$1" --decrypt "$2"; }
+
+# Status untuk halaman Pengaturan > Backup di website.
+write_status() {
+    local tmp="$DIR/.status.$$"
+    printf '{"state": "%s", "at": "%s", "started": "%s", "file": "%s", "error": "%s"}\n' \
+        "$1" "$(date -Iseconds)" "$STARTED" "$2" "$3" > "$tmp"
+    chown root:"$APP_USER" "$tmp"; chmod 640 "$tmp"; mv -f "$tmp" "$DIR/status.json"
+}
+
+list_files() { find "$DIR" -maxdepth 1 -type f -name "outlet23-$1-*.dump.gpg" -printf '%f\n' | sort -r; }
+
+prune() {
+    local f n=0 day limit
+    limit="$(date -d "-$KEEP_WEEKLY_DAYS days" +%Y%m%d)"
+    while read -r f; do
+        [ -n "$f" ] || continue
+        n=$((n + 1))
+        [ "$n" -le "$KEEP_DAILY" ] && continue
+        day="${f#outlet23-otomatis-}"; day="${day%%-*}"
+        if [ "$(date -d "$day" +%u)" = 7 ] && [ "$day" -ge "$limit" ]; then continue; fi
+        rm -f -- "${DIR:?}/${f:?}"
+    done < <(list_files otomatis)
+    list_files manual | tail -n +$((KEEP_MANUAL + 1)) | while read -r f; do rm -f -- "${DIR:?}/${f:?}"; done
+}
+
+backup() {
+    local kind="$1" name tmp free
+    { [ -f "$KEY" ] && [ -d "$DIR" ]; } || die "Backup belum dipasang. Jalankan: sudo outlet23-backup --pasang"
+    exec 9> /run/outlet23-backup.lock
+    flock -w 900 9 || die "Backup lain masih berjalan."
+    load_db
+    prepare
+    STARTED="$(date -Iseconds)"
+    RECORD=1
+    write_status jalan "" ""
+    free="$(df --output=avail -k "$DIR" | tail -n1 | tr -d ' ')"
+    [ "$free" -ge "$MIN_FREE_KB" ] || die "Sisa disk kurang dari 1 GB."
+    name="outlet23-$kind-$(date +%Y%m%d-%H%M%S).dump.gpg"
+    TMP_FILE=".sementara-$name"
+    tmp="$DIR/$TMP_FILE"
+    say "Membuat backup database $DB"
+    # Foto dan rekaman sementara kamera tidak ikut: besar, dan diambil ulang dari NVR.
+    as_app pg_dump --format=custom --dbname="$DB" \
+        --exclude-table-data=monitoring_channelsnapshot \
+        --exclude-table-data=monitoring_channelclip \
+        | crypt --passphrase-file "$KEY" --cipher-algo AES256 --compress-algo none --symmetric --output "$tmp"
+    say "Memeriksa hasil (dibuka dan dibaca sampai habis)"
+    decrypt "$KEY" "$tmp" | as_app pg_restore --file=/dev/null
+    chown root:"$APP_USER" "$tmp"; chmod 640 "$tmp"
+    sync "$tmp"
+    mv "$tmp" "$DIR/$name"
+    prune
+    write_status ok "$name" ""
+    RECORD=0
+    say "Selesai: $DIR/$name ($(du -h "$DIR/$name" | cut -f1))"
+}
+
+# Pulihkan file $1 ke database baru $2. Kunci dipakai dari server, atau diketik jika tidak cocok.
+load_into() {
+    local file="$1" db="$2" key="$KEY" typed
+    if [ ! -f "$key" ] || ! decrypt "$key" "$file" >/dev/null 2>&1; then
+        echo "Kunci di server ini tidak cocok untuk file itu (atau file rusak)."
+        read -r -s -p "Ketik kunci backup yang Anda simpan (tidak tampil): " typed; echo
+        key="$WORK/kunci"
+        printf '%s\n' "$typed" > "$key"
+        decrypt "$key" "$file" >/dev/null 2>&1 || die "Kunci salah atau file rusak. Database tidak diubah."
+    fi
+    as_postgres dropdb --if-exists "$db" 2>/dev/null
+    RESTORE_DB="$db"
+    as_postgres createdb --owner="$APP_USER" --encoding=UTF8 --template=template0 "$db"
+    # Dijalankan sebagai user aplikasi, bukan superuser database.
+    decrypt "$key" "$file" | as_app pg_restore --no-owner --no-acl --exit-on-error --single-transaction --dbname="$db"
+    echo "    Site: $(as_app psql -XtAd "$db" -c 'SELECT count(*) FROM monitoring_site')" \
+         "· pengguna: $(as_app psql -XtAd "$db" -c 'SELECT count(*) FROM auth_user')" \
+         "· catatan terakhir: $(as_app psql -XtAd "$db" -c "SELECT coalesce(to_char(max(at) AT TIME ZONE 'Asia/Jakarta', 'DD-MM-YYYY HH24:MI'), '-') FROM monitoring_auditlog") WIB"
+}
+
+find_file() {
+    case "$1" in */*) FILE="$(realpath -e -- "$1" 2>/dev/null)" || die "File tidak ada: $1" ;; *) FILE="$DIR/$1" ;; esac
+    [ -f "$FILE" ] || die "File tidak ada: $FILE (lihat: sudo outlet23-backup --daftar)"
+}
+
+test_restore() {
+    local name="${1:-}"
+    [ -n "$name" ] || name="$(find "$DIR" -maxdepth 1 -type f -name '*.dump.gpg' -printf '%T@ %f\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2)"
+    [ -n "$name" ] || die "Belum ada file backup."
+    find_file "$name"; load_db; prepare
+    say "Uji pemulihan $(basename "$FILE") ke database sementara"
+    load_into "$FILE" "${DB}_uji"
+    say "Berhasil. Database sementara dibuang; database asli tidak disentuh."
+}
+
+restore() {
+    local answer old u
+    [ -n "${1:-}" ] || die "Tulis nama file. Lihat: sudo outlet23-backup --daftar"
+    find_file "$1"; load_db; prepare
+    say "Membaca $(basename "$FILE") ke database baru (dashboard masih berjalan)"
+    load_into "$FILE" "${DB}_pulih"
+    echo
+    echo "Isi database sekarang akan DIGANTI dengan isi backup di atas. Data sesudah waktu backup hilang"
+    echo "dari dashboard. Database lama tidak dihapus, hanya diganti namanya. Semua orang harus login ulang."
+    read -r -p "Ketik PULIHKAN untuk lanjut: " answer
+    [ "$answer" = PULIHKAN ] || die "Dibatalkan. Database tidak diubah."
+    old="${DB}_sebelum_$(date +%Y%m%d_%H%M%S)"
+    say "Menghentikan dashboard"
+    for u in outlet23.service outlet23-catat.timer outlet23-kanal.timer; do
+        if systemctl is-active --quiet "$u"; then UNITS+=("$u"); fi
+    done
+    systemctl stop outlet23-catat.timer outlet23-kanal.timer outlet23-catat.service outlet23-kanal.service outlet23.service 2>/dev/null || true
+    # Sesi login lama dibuang supaya sesi yang dicuri tidak ikut hidup lagi.
+    as_app psql -Xqd "${DB}_pulih" -v ON_ERROR_STOP=1 -c 'DELETE FROM django_session'
+    as_postgres psql -XqAt -d postgres -v ON_ERROR_STOP=1 \
+        -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$DB', '${DB}_pulih')" >/dev/null
+    as_postgres psql -Xq1 -d postgres -v ON_ERROR_STOP=1 \
+        -c "ALTER DATABASE \"$DB\" RENAME TO \"$old\"" -c "ALTER DATABASE \"${DB}_pulih\" RENAME TO \"$DB\""
+    RESTORE_DB=""
+    say "Database diganti. Menyesuaikan dengan versi aplikasi"
+    outlet23-manage migrate --noinput
+    outlet23-manage setup_roles
+    say "Selesai. Dashboard dijalankan lagi."
+    echo "Database sebelumnya disimpan sebagai: $old"
+    echo "Setelah yakin semuanya benar, hapus dengan: sudo -u postgres dropdb $old"
+    echo "Jika server pernah diretas: ganti password semua pengguna dan akun NVR (lihat PANDUAN-VPS.md)."
+}
+
+setup() {
+    local new=0 u
+    load_db
+    command -v gpg >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q gnupg >/dev/null
+    install -d -m 750 -o root -g "$APP_USER" "$DIR"
+    install -d -m 755 -o root -g root "$REQ_ROOT"
+    install -d -m 700 -o "$APP_USER" -g "$APP_USER" "$REQ_DIR"
+    if [ ! -s "$KEY" ]; then
+        python3 -c 'import secrets; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; print("-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(8)))' > "$KEY.baru"
+        chmod 600 "$KEY.baru"; mv "$KEY.baru" "$KEY"
+        new=1
+    fi
+    chown root:root "$KEY"; chmod 600 "$KEY"
+    install -m 755 "$APP/deploy/outlet23-backup" /usr/local/bin/outlet23-backup
+    for u in outlet23-backup.service outlet23-backup.timer outlet23-backup-minta.service outlet23-backup-minta.path; do
+        install -m 644 "$APP/deploy/$u" "/etc/systemd/system/$u"
+    done
+    systemctl daemon-reload
+    systemctl enable outlet23-backup.timer outlet23-backup-minta.path >/dev/null 2>&1
+    systemctl restart outlet23-backup.timer outlet23-backup-minta.path
+    say "Backup otomatis aktif, tiap malam pukul 02.30 WIB."
+    if [ "$new" = 1 ]; then
+        echo
+        echo "PENTING: kunci backup baru dibuat. Tampilkan dengan: sudo outlet23-backup --kunci"
+        echo "Simpan di luar VPS (mis. password manager). Tanpa kunci itu, backup tidak bisa dibuka lagi."
+        echo
+    fi
+    if [ -z "$(list_files otomatis)$(list_files manual)" ]; then backup otomatis; fi
+}
+
+case "${1:-}" in
+    "") backup manual ;;
+    --otomatis) backup otomatis ;;
+    # Dipanggil systemd saat Admin menekan "Buat backup sekarang". Isi file permintaan tidak dibaca.
+    --minta) rm -rf /var/lib/outlet23-backup/minta/sekarang; backup manual ;;
+    --daftar)
+        [ -d "$DIR" ] || die "Backup belum dipasang. Jalankan: sudo outlet23-backup --pasang"
+        find "$DIR" -maxdepth 1 -type f -name '*.dump.gpg' -printf '%TY-%Tm-%Td %TH:%TM  %k KB  %f\n' | sort -r ;;
+    --uji) test_restore "${2:-}" ;;
+    --pulihkan) restore "${2:-}" ;;
+    --kunci)
+        [ -s "$KEY" ] || die "Kunci belum ada. Jalankan: sudo outlet23-backup --pasang"
+        echo "Kunci backup (simpan di luar VPS, jangan kirim lewat chat):"
+        cat "$KEY" ;;
+    --pasang) setup ;;
+    *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

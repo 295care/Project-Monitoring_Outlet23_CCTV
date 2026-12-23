@@ -223,6 +223,11 @@ PUBLIC_URL = (env("OUTLET23_PUBLIC_URL", "") or (CSRF_TRUSTED_ORIGINS[0] if CSRF
 # Contoh: "192.168.0.0/16, 172.16.0.0/16@156" artinya 172.16.x.x hanya untuk router >= 156.
 APPROVED_NETWORKS = env_list("APPROVED_NETWORKS", "192.168.0.0/16,172.16.0.0/16@156")
 
+# --- Backup database (deploy/outlet23-backup) ------------------------------------
+# Folder hasil (milik root, aplikasi hanya membaca) dan folder permintaan dari website.
+BACKUP_DIR = env("BACKUP_DIR", "/var/backups/outlet23")
+BACKUP_REQUEST_DIR = env("BACKUP_REQUEST_DIR", "/var/lib/outlet23-backup/minta")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

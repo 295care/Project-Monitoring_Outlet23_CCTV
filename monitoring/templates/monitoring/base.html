@@ -52,6 +52,7 @@
 {% endblock %}
 {% block banner %}{% endblock %}
 <main class="page" id="main">
+  {% if backup_alert and nav and tab != "backup" %}<ul class="msgs"><li class="warning" role="status">{{ backup_alert }} <a href="{% url 'settings_backup' %}">Buka menu Backup</a></li></ul>{% endif %}
   {% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}" role="status">{{ m }}</li>{% endfor %}</ul>{% endif %}
   {% block content %}{% endblock %}
 </main>

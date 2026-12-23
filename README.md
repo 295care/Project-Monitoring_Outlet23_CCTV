@@ -64,6 +64,7 @@ diganti saat login pertama. Login salah 5 kali mengunci akun 30 menit.
 | Log aktivitas user (login, IP, perangkat) | – | – | ya |
 | Laporan PDF/CSV (offline, daftar NVR) | – | – | ya |
 | Platform Access (status Hik-Connect tiap NVR) | – | – | ya |
+| Buat dan unduh backup database | – | – | ya |
 
 ### Log aktivitas user (Admin)
 
@@ -122,6 +123,7 @@ DJANGO_DEBUG=1 python manage.py test
 | `/history/<id>/` | History satu site: grafik offline per jam/hari, daftar kejadian offline dan maintenance, riwayat kamera mati, Catat maintenance (Operator, Admin) | Semua |
 | `/pengaturan/` | Alasan offline: tambah, ubah nama, urutan, dikecualikan, lama tinjau | Admin |
 | `/pengaturan/pengguna/` | Pengguna: role, reset password, buka kunci, nonaktifkan | Admin |
+| `/pengaturan/backup/` | Backup database: status, buat sekarang, unduh (terenkripsi) | Admin |
 | `/pengaturan/aktivitas/` | Log aktivitas: login, login gagal, logout (IP, browser, perangkat, tanda perangkat baru) dan perubahan data; filter user, jenis, tanggal | Admin |
 | `/ganti-password/` | Ganti password sendiri | Semua |
 | `/api/status/` | Data JSON untuk dashboard | Semua |
@@ -234,6 +236,21 @@ Supaya teknisi tahu titik mana yang mati:
   sebagai kamera mati dan tidak memicu notifikasi kamera.
   Akun monitor di NVR perlu izin **Remote Playback**; `sudo outlet23-akun-monitor` sekarang menyalakannya
   bersama Live View (jalankan ulang sekali untuk NVR yang akunnya sudah ada).
+
+## Backup database
+
+`deploy/outlet23-backup` membuat salinan PostgreSQL tiap malam pukul 02.30 WIB (timer `outlet23-backup`),
+mengenkripsinya (AES-256, GnuPG), lalu membacanya ulang sampai habis sebelum dianggap berhasil.
+
+* File di `/var/backups/outlet23` milik root. Aplikasi web hanya bisa membaca, jadi akun website yang
+  dibobol tidak bisa menghapus atau mengubah backup, dan file yang diunduhnya tidak terbaca tanpa kunci.
+* Yang disimpan: 14 backup harian terakhir, backup hari Minggu sampai 8 minggu, dan 5 backup manual.
+* Foto terakhir dan rekaman 30 detik kamera tidak ikut (besar dan sementara).
+* Password akun monitor NVR, token Telegram, dan `SECRET_KEY` ada di `/etc/outlet23`, bukan di database,
+  jadi tidak ikut di backup.
+* Tombol "Buat backup sekarang" hanya menaruh file permintaan; systemd yang menjalankannya sebagai root.
+* Admin melihat peringatan di website jika backup gagal atau lebih tua dari 36 jam.
+* Pemulihan hanya lewat VPS: lihat [deploy/PANDUAN-VPS.md](deploy/PANDUAN-VPS.md).
 
 ## Notifikasi Telegram kamera mati
 

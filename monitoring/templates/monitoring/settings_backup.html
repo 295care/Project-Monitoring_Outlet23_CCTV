@@ -1,0 +1,64 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Backup database{% endblock %}
+{% block content %}
+{% include "monitoring/_settings_tabs.html" %}
+{% if not b.installed %}
+<section class="box">
+  <h2 class="panel-title">Backup belum dipasang di server ini</h2>
+  <p class="small">Jalankan sekali di VPS:</p>
+  <p class="m" style="user-select:all;overflow-wrap:anywhere">sudo bash /srv/outlet23/deploy/outlet23-backup --pasang</p>
+</section>
+{% else %}
+<div class="cols">
+  <section>
+    <div class="box" style="margin-bottom:14px">
+      <h2 class="panel-title">Status</h2>
+      <p style="margin:6px 0">
+        {% if b.running %}<strong style="color:var(--link)">Backup sedang dibuat…</strong>
+        {% elif b.waiting %}<strong style="color:var(--link)">Menunggu server memulai backup…</strong>
+        {% elif b.failed %}<strong class="crit">Backup terakhir gagal</strong> <span class="m small">{{ b.failed_at|date:"d M Y H.i" }}</span>
+        {% elif b.stale %}<strong class="warn">{{ b.alert }}</strong>
+        {% else %}<strong style="color:var(--green)">Backup berjalan normal</strong>{% endif %}
+      </p>
+      {% if b.failed and not b.busy %}<p class="small muted">{{ b.error }}</p>{% endif %}
+      <p class="small muted">{% if b.last %}Backup terakhir yang berhasil: <span class="m">{{ b.last.at|date:"d M Y H.i" }} WIB</span> · {{ b.last.size|filesizeformat }}{% else %}Belum ada backup yang berhasil.{% endif %}</p>
+      <form method="post">{% csrf_token %}
+        <button class="btn primary" type="submit"{% if b.busy %} disabled{% endif %}>Buat backup sekarang</button>
+      </form>
+    </div>
+    <div class="toolbar"><h2>File backup <span class="m muted small">{{ b.files|length }} file · {{ b.total|filesizeformat }}</span></h2></div>
+    <div class="tablewrap">
+      <table class="t">
+        <thead><tr><th scope="col">Waktu (WIB)</th><th scope="col">Jenis</th><th scope="col">Ukuran</th><th scope="col">Aksi</th></tr></thead>
+        <tbody>
+        {% for e in b.files %}
+          <tr>
+            <th scope="row" class="m">{{ e.at|date:"d M Y H.i" }}</th>
+            <td class="small">{{ e.kind_label }}</td>
+            <td class="m small">{{ e.size|filesizeformat }}</td>
+            <td><form method="post" action="{% url 'backup_download' %}">{% csrf_token %}<input type="hidden" name="file" value="{{ e.name }}">
+              <button class="btn small" type="submit" aria-label="Unduh backup {{ e.at|date:'d M Y H.i' }}">Unduh</button></form></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="empty">Belum ada file backup.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Disimpan: 14 backup harian terakhir, backup hari Minggu sampai 8 minggu, dan 5 backup manual. Yang lebih lama dihapus otomatis.</p>
+  </section>
+  <aside>
+    <section class="box">
+      <h2 class="panel-title">Kalau server diretas atau rusak</h2>
+      <ul class="small" style="margin:0;padding-left:18px;display:grid;gap:8px">
+        <li>Unduh backup secara berkala ke komputer lain. Backup yang hanya ada di VPS bisa ikut hilang.</li>
+        <li>File yang diunduh terenkripsi. Untuk membukanya perlu kunci backup, yang hanya bisa dilihat di VPS: <span class="m">sudo outlet23-backup --kunci</span>. Simpan kunci itu di luar VPS, terpisah dari file backup.</li>
+        <li>Pemulihan hanya lewat VPS, supaya akun website yang dibobol tidak bisa menimpa database.</li>
+      </ul>
+    </section>
+    {% include "monitoring/_audit_box.html" %}
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if b.busy %}<script>setTimeout(function () { location.replace(location.pathname); }, 5000);</script>{% endif %}{% endblock %}

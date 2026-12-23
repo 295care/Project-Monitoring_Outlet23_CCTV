@@ -1,0 +1,10 @@
+# Aplikasi web tidak punya hak root; ia hanya menaruh file "sekarang", lalu systemd yang membuat backup.
+[Unit]
+Description=Dashboard CMS Outlet 23: permintaan backup dari website
+
+[Path]
+PathExists=/var/lib/outlet23-backup/minta/sekarang
+Unit=outlet23-backup-minta.service
+
+[Install]
+WantedBy=multi-user.target

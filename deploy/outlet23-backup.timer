@@ -1,0 +1,10 @@
+# Backup database tiap malam pukul 02.30 WIB (menyusul saat server hidup lagi jika terlewat).
+[Unit]
+Description=Dashboard CMS Outlet 23: backup database harian
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Jakarta
+Persistent=true
+
+[Install]
+WantedBy=timers.target

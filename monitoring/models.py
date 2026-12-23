@@ -321,6 +321,7 @@ class AuditLog(models.Model):
         ("channel_auto", "Kanal NVR otomatis"),
         ("nvr_login", "Login ulang NVR"),
         ("stream_codec", "Codec stream NVR"),
+        ("hik_code", "Kode Hik-Connect"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)

@@ -68,6 +68,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "monitoring.activity.DeviceCookieMiddleware",
     "monitoring.accounts.ForcePasswordChangeMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -197,6 +198,10 @@ SAMPLE_PROMETHEUS_DOWN = env_bool("SAMPLE_PROMETHEUS_DOWN", False)
 HISTORY_BACKFILL_DAYS = env_int("HISTORY_BACKFILL_DAYS", 15)
 # Peringatan di halaman History jika catat_offline tidak berhasil jalan selama ini.
 HISTORY_STALE_MINUTES = env_int("HISTORY_STALE_MINUTES", 30)
+
+# --- Log aktivitas user ---------------------------------------------------------
+# Catatan login lebih lama dari ini dihapus otomatis. Audit log perubahan data tidak dihapus.
+ACTIVITY_LOG_DAYS = env_int("ACTIVITY_LOG_DAYS", 365)
 
 # --- Aturan dashboard ---------------------------------------------------------
 

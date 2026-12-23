@@ -61,8 +61,25 @@ diganti saat login pertama. Login salah 5 kali mengunci akun 30 menit.
 | Tambah, tutup, pulihkan site | – | – | ya |
 | Kelola alasan offline | – | – | ya |
 | Kelola pengguna | – | – | ya |
+| Log aktivitas user (login, IP, perangkat) | – | – | ya |
 | Laporan PDF/CSV (offline, daftar NVR) | – | – | ya |
 | Platform Access (status Hik-Connect tiap NVR) | – | – | ya |
+
+### Log aktivitas user (Admin)
+
+Menu **Pengaturan → Log aktivitas** mencatat login, login gagal, logout, dan ganti
+password, termasuk lewat `/kelola-akun/`.
+
+* **MAC address tidak bisa dicatat**: alamat itu berhenti di router lokal pengguna dan
+  tidak pernah sampai ke server. Gantinya alamat IP, browser, jenis perangkat, dan
+  **kode perangkat** dari cookie di browser.
+* **Perangkat baru**: akun login dari browser yang belum pernah dipakai akun itu. Cookie
+  yang dihapus atau mode penyamaran juga terbaca sebagai perangkat baru.
+* **Alamat IP** diambil dari `X-Real-IP` yang diisi Nginx. Orang di satu kantor atau
+  WiFi yang sama biasanya terlihat dengan satu IP. Kalau nanti ada proxy lain di depan
+  Nginx (misalnya Cloudflare), atur modul `real_ip` di Nginx supaya IP tetap benar.
+* Catatan lebih lama dari `ACTIVITY_LOG_DAYS` (bawaan 365 hari) dihapus otomatis saat
+  ada login. Audit log perubahan data tidak dihapus.
 
 ### Laporan (Admin)
 
@@ -105,6 +122,7 @@ DJANGO_DEBUG=1 python manage.py test
 | `/history/<id>/` | History satu site: grafik offline per jam/hari, daftar kejadian offline dan maintenance, riwayat kamera mati, Catat maintenance (Operator, Admin) | Semua |
 | `/pengaturan/` | Alasan offline: tambah, ubah nama, urutan, dikecualikan, lama tinjau | Admin |
 | `/pengaturan/pengguna/` | Pengguna: role, reset password, buka kunci, nonaktifkan | Admin |
+| `/pengaturan/aktivitas/` | Log aktivitas: login, login gagal, logout (IP, browser, perangkat, tanda perangkat baru) dan perubahan data; filter user, jenis, tanggal | Admin |
 | `/ganti-password/` | Ganti password sendiri | Semua |
 | `/api/status/` | Data JSON untuk dashboard | Semua |
 | `/kelola-akun/` | Kelola akun (Django admin) | Superuser |

@@ -499,6 +499,43 @@ class UserSecurity(models.Model):
         return obj
 
 
+class UserActivity(models.Model):
+    """Log aktivitas akun (login, gagal login, logout). Perubahan data site ada di AuditLog."""
+
+    KIND_CHOICES = [
+        ("login", "Login"),
+        ("failed", "Login gagal"),
+        ("locked", "Ditolak, akun terkunci"),
+        ("logout", "Logout"),
+        ("password", "Ganti password"),
+    ]
+
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    # Kosong = username yang diketik tidak terdaftar.
+    username = models.CharField(max_length=150, blank=True, default="")
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    ip = models.GenericIPAddressField("Alamat IP", null=True, blank=True)
+    browser = models.CharField(max_length=40, blank=True, default="")
+    device = models.CharField(max_length=80, blank=True, default="")
+    user_agent = models.CharField(max_length=300, blank=True, default="")
+    device_id = models.CharField(max_length=32, blank=True, default="")
+    new_device = models.BooleanField(default=False)
+    count = models.PositiveIntegerField(default=1, help_text="Jumlah percobaan gagal yang digabung.")
+
+    class Meta:
+        ordering = ["-at", "-id"]
+        indexes = [models.Index(fields=["user", "kind", "device_id"], name="activity_user_device")]
+
+    def __str__(self):
+        return f"{self.at:%Y-%m-%d %H:%M} {self.username or '?'} {self.kind}"
+
+    @property
+    def device_code(self):
+        """Kode pendek untuk dibaca orang, mis. 4F2A-91."""
+        return f"{self.device_id[:4]}-{self.device_id[4:6]}".upper() if self.device_id else ""
+
+
 class ChannelPoll(models.Model):
     """Hasil baca terakhir status kanal satu NVR (uji coba kamera per kanal)."""
 

@@ -33,7 +33,7 @@
               {% endif %}
             </td>
             <td><span class="small" style="color:{% if r.status == 'Aktif' %}var(--green){% elif r.status == 'Terkunci' %}var(--amber){% elif r.status == 'Nonaktif' %}var(--muted){% else %}var(--link){% endif %}">{{ r.status }}</span>{% if r.status_note %}<div class="tiny muted">{{ r.status_note }}</div>{% endif %}</td>
-            <td class="m small">{{ r.last }}</td>
+            <td class="m small">{{ r.last }}<div class="tiny"><a href="{% url 'settings_activity' %}?user={{ r.u.pk }}">Lihat log</a></div></td>
             <td style="white-space:nowrap">
               <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.u.pk }}">
                 {% if r.locked %}<button class="btn small" name="action" value="unlock">Buka kunci</button>{% endif %}
@@ -69,7 +69,7 @@
           <tr><th scope="row">Ubah data site (kamera, ganti NVR)</th><td>—</td><td>Ya</td><td>Ya</td></tr>
           <tr><th scope="row">Tambah, tutup, pulihkan site</th><td>—</td><td>—</td><td>Ya</td></tr>
           <tr><th scope="row">Atur alasan offline</th><td>—</td><td>—</td><td>Ya</td></tr>
-          <tr><th scope="row">Kelola pengguna</th><td>—</td><td>—</td><td>Ya</td></tr>
+          <tr><th scope="row">Kelola pengguna dan lihat log aktivitas</th><td>—</td><td>—</td><td>Ya</td></tr>
         </tbody>
       </table>
     </section>

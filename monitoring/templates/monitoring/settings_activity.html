@@ -1,0 +1,69 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Log aktivitas{% endblock %}
+{% block content %}
+{% include "monitoring/_settings_tabs.html" %}
+<div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
+  <nav class="seg" aria-label="Jenis log">
+    <a href="?lihat=login" class="{% if view == 'login' %}on{% endif %}"{% if view == 'login' %} aria-current="page"{% endif %}>Login dan perangkat</a>
+    <a href="?lihat=data" class="{% if view == 'data' %}on{% endif %}"{% if view == 'data' %} aria-current="page"{% endif %}>Perubahan data</a>
+  </nav>
+  <span class="small muted">7 hari terakhir: <a href="?jenis=baru">{{ new_devices }} login dari perangkat baru</a> · <a href="?jenis=failed">{{ failed }} login gagal</a></span>
+</div>
+<form method="get" class="f logfilter">
+  <input type="hidden" name="lihat" value="{{ view }}">
+  <label>Pengguna
+    <select name="user"><option value="">Semua</option>{% for u in users %}<option value="{{ u.pk }}"{% if who == u.pk|stringformat:"d" %} selected{% endif %}>{{ u.username }}</option>{% endfor %}</select>
+  </label>
+  <label>Jenis
+    <select name="jenis"><option value="">Semua</option>{% for v, l in kinds %}<option value="{{ v }}"{% if v == kind %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  </label>
+  <label>Dari tanggal<input type="date" name="dari" value="{{ since|date:'Y-m-d' }}"></label>
+  <label>Sampai<input type="date" name="sampai" value="{{ until|date:'Y-m-d' }}"></label>
+  <label class="grow">Cari<input type="text" name="q" value="{{ q }}" placeholder="{% if view == 'data' %}Isi perubahan atau nama outlet{% else %}IP, perangkat, browser, atau kode perangkat{% endif %}"></label>
+  <button class="btn primary" type="submit">Tampilkan</button>
+  {% if filtered %}<a class="btn" href="?lihat={{ view }}">Hapus filter</a>{% endif %}
+</form>
+<div class="tablewrap">
+  <table class="t">
+  {% if view == "data" %}
+    <thead><tr><th scope="col">Waktu (WIB)</th><th scope="col">Pengguna</th><th scope="col">Jenis</th><th scope="col">Site</th><th scope="col">Perubahan</th></tr></thead>
+    <tbody>
+    {% for r in page %}
+      <tr>
+        <td class="m small">{{ r.at|date:"d M Y H.i" }}</td>
+        <th scope="row">{{ r.user.get_username|default:"sistem" }}</th>
+        <td class="small">{{ r.get_action_display }}</td>
+        <td class="small">{% if r.site %}<a class="site-link" href="{% url 'site_detail' r.site.pk %}">{{ r.site.name|default:r.site.site_id }}</a>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="small">{{ r.summary }}</td>
+      </tr>
+    {% empty %}<tr><td colspan="5" class="empty">Tidak ada catatan yang cocok.</td></tr>{% endfor %}
+    </tbody>
+  {% else %}
+    <thead><tr><th scope="col">Waktu (WIB)</th><th scope="col">Pengguna</th><th scope="col">Aktivitas</th><th scope="col">Alamat IP</th><th scope="col">Perangkat</th><th scope="col">Browser</th><th scope="col">Kode perangkat</th></tr></thead>
+    <tbody>
+    {% for r in page %}
+      <tr>
+        <td class="m small">{{ r.at|date:"d M Y H.i" }}</td>
+        <th scope="row">{% if r.username %}{{ r.username }}{% else %}<span class="muted">username tidak terdaftar</span>{% endif %}</th>
+        <td>{% if r.kind == "login" %}<span class="st-on">LOGIN</span>{% if r.new_device %} <span class="st-chk">PERANGKAT BARU</span>{% endif %}{% elif r.kind == "failed" %}<span class="st-off">GAGAL</span>{% if r.count > 1 %} <span class="small m">{{ r.count }}×</span>{% endif %}{% elif r.kind == "locked" %}<span class="st-off">AKUN TERKUNCI</span>{% if r.count > 1 %} <span class="small m">{{ r.count }}×</span>{% endif %}{% else %}<span class="small">{{ r.get_kind_display }}</span>{% endif %}</td>
+        <td class="m small">{% if r.ip %}<a href="?q={{ r.ip|urlencode }}">{{ r.ip }}</a>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="small">{{ r.device }}</td>
+        <td class="small" title="{{ r.user_agent }}">{{ r.browser }}</td>
+        <td class="m small">{% if r.device_id %}<a href="?q={{ r.device_code }}">{{ r.device_code }}</a>{% else %}<span class="faint">—</span>{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="7" class="empty">{% if filtered %}Tidak ada catatan yang cocok.{% else %}Belum ada catatan. Log mulai terisi dari login berikutnya.{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  {% endif %}
+  </table>
+</div>
+{% if page.paginator.num_pages > 1 %}
+<div class="toolbar" style="justify-content:center;margin-top:12px">
+  {% if page.has_previous %}<a class="btn" href="?{{ query }}&amp;hal={{ page.previous_page_number }}">‹ Lebih baru</a>{% endif %}
+  <span class="small muted">Halaman {{ page.number }} dari {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn" href="?{{ query }}&amp;hal={{ page.next_page_number }}">Lebih lama ›</a>{% endif %}
+</div>
+{% endif %}
+{% if view == "login" %}
+<p class="tiny muted">MAC address tidak bisa dibaca website lewat internet, jadi perangkat dikenali dari kode di browser. "Perangkat baru" berarti akun itu belum pernah login dari browser tersebut; ini juga muncul jika cookie dihapus atau memakai mode penyamaran. Orang di WiFi yang sama biasanya punya alamat IP yang sama. Login gagal berulang dalam 10 menit digabung. Catatan disimpan {{ keep_days }} hari.</p>
+{% endif %}
+{% endblock %}

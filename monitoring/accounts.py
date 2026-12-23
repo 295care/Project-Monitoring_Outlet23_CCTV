@@ -12,6 +12,7 @@ from django.shortcuts import redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 
+from . import activity
 from .models import AuditLog, UserSecurity
 
 MAX_FAILED = 5
@@ -39,6 +40,7 @@ class LockingAuthenticationForm(AuthenticationForm):
             self.cleaned_data["username"] = user.get_username()
         sec = UserSecurity.for_user(user) if user else None
         if sec and sec.is_locked():
+            activity.record_failed(self.request, user.get_username(), kind="locked")
             until = timezone.localtime(sec.locked_until)
             raise forms.ValidationError(
                 f"Akun terkunci sampai {until:%H.%M} WIB karena {MAX_FAILED} kali salah password. "
@@ -77,6 +79,7 @@ class CmsPasswordChangeView(PasswordChangeView):
         if sec.must_change_password:
             sec.must_change_password = False
             sec.save(update_fields=["must_change_password"])
+        activity.record("password", self.request, self.request.user)
         messages.success(self.request, "Password berhasil diganti.")
         return response
 

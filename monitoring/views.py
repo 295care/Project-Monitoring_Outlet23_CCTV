@@ -3,8 +3,9 @@ from datetime import date, timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -20,7 +21,7 @@ from . import reports
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
 from .forms import CloseSiteForm, MaintenanceForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
-from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, NvrRecord, OfflineReason, Site, UserSecurity
+from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, NvrRecord, OfflineReason, Site, UserActivity, UserSecurity
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
@@ -1057,6 +1058,55 @@ def settings_users(request):
         "active_count": User.objects.filter(is_active=True).count(),
         "inactive_count": User.objects.filter(is_active=False).count(),
         "audit": AuditLog.objects.filter(action="user").select_related("user")[:8],
+    })
+
+
+@never_cache
+@admin_required
+def settings_activity(request):
+    """Log aktivitas user: login (IP, perangkat) dan perubahan data dari audit log."""
+    g = request.GET
+    view = "data" if g.get("lihat") == "data" else "login"
+    q = g.get("q", "").strip()
+    since, until = _date(g.get("dari")), _date(g.get("sampai"))
+    who = g.get("user", "")
+    kind = g.get("jenis", "")
+    if view == "data":
+        kinds = AuditLog.ACTION_CHOICES
+        rows = AuditLog.objects.select_related("user", "site")
+        if kind in dict(kinds):
+            rows = rows.filter(action=kind)
+        if q:
+            rows = rows.filter(Q(summary__icontains=q) | Q(site__name__icontains=q))
+    else:
+        kinds = [("baru", "Login dari perangkat baru")] + UserActivity.KIND_CHOICES
+        rows = UserActivity.objects.select_related("user")
+        if kind == "baru":
+            rows = rows.filter(new_device=True)
+        elif kind in dict(kinds):
+            rows = rows.filter(kind=kind)
+        if q:
+            code = q.replace("-", "").lower()
+            rows = rows.filter(Q(ip__icontains=q) | Q(browser__icontains=q) | Q(device__icontains=q)
+                               | Q(username__icontains=q) | Q(device_id__startswith=code))
+    if who.isdigit():
+        rows = rows.filter(user_id=int(who))
+    if since:
+        rows = rows.filter(at__date__gte=since)
+    if until:
+        rows = rows.filter(at__date__lte=until)
+    page = Paginator(rows, 50).get_page(g.get("hal"))
+    params = g.copy()
+    params.pop("hal", None)
+    week = timezone.now() - timedelta(days=7)
+    recent = UserActivity.objects.filter(at__gte=week)
+    return render(request, "monitoring/settings_activity.html", {
+        "nav": "settings", "tab": "activity", "view": view, "page": page, "kinds": kinds, "kind": kind,
+        "q": q, "who": who, "since": since, "until": until, "query": params.urlencode(),
+        "filtered": bool(q or who or kind or since or until),
+        "users": User.objects.order_by("username"), "keep_days": settings.ACTIVITY_LOG_DAYS,
+        "new_devices": recent.filter(new_device=True).count(),
+        "failed": recent.filter(kind__in=["failed", "locked"]).aggregate(n=Sum("count"))["n"] or 0,
     })
 
 

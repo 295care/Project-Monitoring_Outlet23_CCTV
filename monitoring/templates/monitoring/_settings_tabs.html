@@ -1,11 +1,12 @@
 <div class="topline">
   <div>
     <div class="cap">Pengaturan · khusus Admin</div>
-    <h1>{% if tab == "users" %}Pengguna{% else %}Alasan offline{% endif %}</h1>
-    <p class="sub">{% if tab == "users" %}Satu akun per orang. Pengguna tidak dihapus, hanya dinonaktifkan, supaya riwayat di audit log tetap jelas siapa pelakunya.{% else %}Daftar ini dipakai di pilihan "Alasan offline" saat mencatat site offline di dashboard. Alasan tidak bisa dihapus, hanya dinonaktifkan, supaya catatan lama tetap terbaca.{% endif %}</p>
+    <h1>{% if tab == "users" %}Pengguna{% elif tab == "activity" %}Log aktivitas{% else %}Alasan offline{% endif %}</h1>
+    <p class="sub">{% if tab == "users" %}Satu akun per orang. Pengguna tidak dihapus, hanya dinonaktifkan, supaya riwayat di audit log tetap jelas siapa pelakunya.{% elif tab == "activity" %}Siapa yang login, kapan, dari IP dan perangkat mana, serta siapa yang mengubah data.{% else %}Daftar ini dipakai di pilihan "Alasan offline" saat mencatat site offline di dashboard. Alasan tidak bisa dihapus, hanya dinonaktifkan, supaya catatan lama tetap terbaca.{% endif %}</p>
   </div>
   <nav class="seg" aria-label="Pengaturan">
     <a href="{% url 'settings_reasons' %}" class="{% if tab == 'reasons' %}on{% endif %}"{% if tab == 'reasons' %} aria-current="page"{% endif %}>Alasan offline</a>
     <a href="{% url 'settings_users' %}" class="{% if tab == 'users' %}on{% endif %}"{% if tab == 'users' %} aria-current="page"{% endif %}>Pengguna</a>
+    <a href="{% url 'settings_activity' %}" class="{% if tab == 'activity' %}on{% endif %}"{% if tab == 'activity' %} aria-current="page"{% endif %}>Log aktivitas</a>
   </nav>
 </div>

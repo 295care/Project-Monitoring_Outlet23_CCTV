@@ -38,4 +38,5 @@ urlpatterns = [
     path("laporan/", views.reports_page, name="reports"),
     path("pengaturan/", views.settings_reasons, name="settings_reasons"),
     path("pengaturan/pengguna/", views.settings_users, name="settings_users"),
+    path("pengaturan/aktivitas/", views.settings_activity, name="settings_activity"),
 ]

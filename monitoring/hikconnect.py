@@ -9,6 +9,7 @@ Sama dengan menu web NVR Konfigurasi > Jaringan > Pengaturan Lanjut > Akses Plat
 verifikasi Hik-Connect di jawaban NVR diabaikan (tidak disimpan, tidak ditampilkan).
 """
 
+import re
 import urllib.error
 from datetime import timedelta
 import xml.etree.ElementTree as ET
@@ -135,3 +136,137 @@ def overview(sites, snap, now=None):
 
 def site_events(site, limit=10):
     return list(HikConnectEvent.objects.filter(site=site)[:limit])
+
+
+# --- Kode verifikasi Hik-Connect (Admin) -----------------------------------------------
+# Kode verifikasi = "Kata Sandi Enkripsi" di menu Akses Platform NVR. Dibaca langsung dari NVR
+# saat Admin menekan tombol, tidak pernah disimpan di database, log, atau audit log.
+
+
+
+_CODE_TAG = re.compile(r"(<verificationCode>)([^<]*)(</verificationCode>)")
+CODE_RULE = "6 sampai 12 karakter, hanya huruf dan angka, minimal satu huruf besar, satu huruf kecil, dan satu angka"
+
+
+class CodeError(Exception):
+    def __init__(self, message, rejected=False):
+        super().__init__(message)
+        self.rejected = rejected
+
+
+def code_from_xml(xml_text):
+    """Kode verifikasi dari jawaban EZVIZ, atau "" kalau tidak dikirim NVR atau tersamar (****)."""
+    root = ET.fromstring(xml_text)
+    code = _first(root, "verificationCode")
+    if not code or set(code) <= {"*"}:
+        return ""
+    return code
+
+
+def valid_code(code):
+    return bool(re.fullmatch(r"[A-Za-z0-9]{6,12}", code or "") and re.search(r"[A-Z]", code)
+                and re.search(r"[a-z]", code) and re.search(r"\d", code))
+
+
+def _nvr(address, creds):
+    from .nvr_admin import AdminRejected, NvrError, _request
+
+    base = f"http://{address}"
+    opener = _opener_for(base, creds)
+
+    def call(method="GET", body=None):
+        try:
+            return _request(opener, base + PATH, method, body)
+        except AdminRejected as e:
+            raise CodeError("Username atau password ditolak NVR (login dicoba satu kali saja).", rejected=True) from e
+        except NvrError as e:
+            raise CodeError(f"NVR menolak permintaan ({e}).") from e
+        except OSError as e:
+            raise CodeError("NVR tidak bisa dihubungi.") from e
+    return call
+
+
+def _opener_for(base, creds):
+    from .channels import _opener
+
+    return _opener(base, creds)
+
+
+def read_code(address, creds):
+    """Kode verifikasi saat ini, atau "" kalau akun ini tidak diberi kodenya. CodeError kalau gagal."""
+    call = _nvr(address, creds)
+    try:
+        return code_from_xml(call())
+    except ET.ParseError as e:
+        raise CodeError("Jawaban NVR bukan XML yang dikenali.") from e
+
+
+def change_code(address, admin_creds, new_code):
+    """Ganti kode verifikasi di NVR (akun admin). Mengembalikan True kalau terbaca ulang sama."""
+    from xml.sax.saxutils import escape
+
+    if not valid_code(new_code):
+        raise CodeError(f"Kode baru harus {CODE_RULE}.")
+    call = _nvr(address, admin_creds)
+    xml = call()
+    tag = f"<verificationCode>{escape(new_code)}</verificationCode>"
+    if _CODE_TAG.search(xml):
+        body = _CODE_TAG.sub(lambda m: tag, xml, count=1)
+    elif "</EZVIZ>" in xml:
+        body = xml.replace("</EZVIZ>", tag + "</EZVIZ>", 1)
+    else:
+        raise CodeError("Pengaturan Hik-Connect NVR ini tidak dikenali.")
+    call("PUT", body)
+    try:
+        return code_from_xml(call()) == new_code
+    except (CodeError, ET.ParseError):
+        return False
+
+
+def _rejected_audit(site, user, username, what):
+    from .services import record_audit
+
+    record_audit(user, "nvr_login", site, f"{what} {site} ditolak: username atau password {username} salah",
+                 {"event": "rejected", "login_user": username})
+
+
+def show_code(site, user, admin_creds=None, monitor_creds=None):
+    """(kode, cara) untuk Admin. Kode "" = akun monitor tidak diberi kode, perlu akun admin NVR."""
+    from . import nvr_login
+    from .services import record_audit
+
+    if admin_creds:
+        if nvr_login.recent_rejects(site) >= nvr_login.MAX_REJECTS:
+            raise CodeError("Login ke NVR ini sudah ditolak beberapa kali dalam 30 menit terakhir. Tunggu dulu.")
+        try:
+            code = read_code(site.probe_target, admin_creds)
+        except CodeError as e:
+            if e.rejected:
+                _rejected_audit(site, user, admin_creds[0], "Lihat kode Hik-Connect")
+            raise
+        how = f"akun {admin_creds[0]}"
+    else:
+        if not monitor_creds:
+            raise CodeError("Akun monitor NVR belum diatur di server.")
+        code = read_code(site.probe_target, nvr_login.creds_for(site, monitor_creds))
+        how = "akun monitor"
+    if code:
+        record_audit(user, "hik_code", site, f"Kode verifikasi Hik-Connect {site} dilihat (dibaca lewat {how})")
+    return code
+
+
+def set_code(site, user, admin_creds, new_code):
+    from . import nvr_login
+    from .services import record_audit
+
+    if nvr_login.recent_rejects(site) >= nvr_login.MAX_REJECTS:
+        raise CodeError("Login ke NVR ini sudah ditolak beberapa kali dalam 30 menit terakhir. Tunggu dulu.")
+    try:
+        verified = change_code(site.probe_target, admin_creds, new_code)
+    except CodeError as e:
+        if e.rejected:
+            _rejected_audit(site, user, admin_creds[0], "Ganti kode Hik-Connect")
+        raise
+    record_audit(user, "hik_code", site, f"Kode verifikasi Hik-Connect {site} diganti lewat website ({admin_creds[0]})",
+                 {"verified": verified})
+    return verified

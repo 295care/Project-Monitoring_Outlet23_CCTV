@@ -122,3 +122,113 @@ class SaveAndPageTests(TestCase):
         self.assertNotContains(r, "Hik-Connect (Akses Platform)")
         r = self.client.get(reverse("site_list"))
         self.assertNotContains(r, reverse("platform_access"))
+
+
+class CodeTests(TestCase):
+    def setUp(self):
+        self.site = Site.objects.create(site_id="S23-001", name="Muntilan", router_number=1,
+                                        nvr_host="192.168.31.100", probe_target="203.0.113.10:3881",
+                                        channel_check=True)
+        self.admin = User.objects.create_user("adm", password="x-pass-12345")
+        self.admin.groups.add(Group.objects.get(name=ADMIN))
+        self.client.force_login(self.admin)
+
+    def test_parse_and_rules(self):
+        self.assertEqual(hikconnect.code_from_xml(EZVIZ_ON), "ABCDEF")
+        self.assertEqual(hikconnect.code_from_xml(EZVIZ_ON.replace("ABCDEF", "******")), "")
+        self.assertEqual(hikconnect.code_from_xml(EZVIZ_ON.replace("<verificationCode>ABCDEF</verificationCode>", "")), "")
+        self.assertTrue(hikconnect.valid_code("Outlet23x"))
+        for bad in ("abc12", "alllower1", "ALLUPPER1", "NoDigits", "Spasi 123a", "Terlalupanjang123"):
+            self.assertFalse(hikconnect.valid_code(bad), bad)
+
+    def test_change_code_puts_new_code(self):
+        from unittest import mock
+
+        sent = []
+        state = {"xml": EZVIZ_ON}
+
+        def call(method="GET", body=None):
+            if method == "PUT":
+                sent.append(body)
+                state["xml"] = body
+                return "<ResponseStatus/>"
+            return state["xml"]
+        with mock.patch.object(hikconnect, "_nvr", return_value=call):
+            self.assertTrue(hikconnect.change_code("x:80", ("admin", "p"), "Baru2026x"))
+            with self.assertRaises(hikconnect.CodeError):
+                hikconnect.change_code("x:80", ("admin", "p"), "lemah")
+        self.assertEqual(len(sent), 1)
+        self.assertIn("<verificationCode>Baru2026x</verificationCode>", sent[0])
+        self.assertIn("<enabled>true</enabled>", sent[0])
+
+    def test_show_code_page_with_monitor_account(self):
+        from unittest import mock
+
+        from monitoring.models import AuditLog
+
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_USER": "monitor", "NVR_MONITOR_PASSWORD": "x"}), \
+                mock.patch.object(hikconnect, "read_code", return_value="Rahasia9x"):
+            r = self.client.post(reverse("site_hik_code", args=[self.site.pk]))
+        self.assertContains(r, "Rahasia9x")
+        self.assertIn("no-store", r["Cache-Control"])
+        log = AuditLog.objects.get(action="hik_code")
+        self.assertNotIn("Rahasia9x", log.summary + str(log.changes))
+        r = self.client.get(reverse("site_detail", args=[self.site.pk]))
+        self.assertNotContains(r, "Rahasia9x")
+        self.assertContains(r, "Ganti kode")
+        self.assertEqual(self.client.get(reverse("site_hik_code", args=[self.site.pk])).status_code, 405)
+
+    def test_monitor_without_code_asks_for_admin(self):
+        from unittest import mock
+
+        with mock.patch.dict("os.environ", {"NVR_MONITOR_USER": "monitor", "NVR_MONITOR_PASSWORD": "x"}), \
+                mock.patch.object(hikconnect, "read_code", return_value=""):
+            r = self.client.post(reverse("site_hik_code", args=[self.site.pk]))
+        self.assertContains(r, "tidak memberikan kode ke akun monitor")
+
+    def test_change_view_rejected_login_is_counted(self):
+        from unittest import mock
+
+        from monitoring import nvr_login
+
+        err = hikconnect.CodeError("ditolak", rejected=True)
+        with mock.patch.object(hikconnect, "change_code", side_effect=err):
+            r = self.client.post(reverse("site_hik_code_change", args=[self.site.pk]),
+                                 {"username": "admin", "password": "salah", "new_code": "Baru2026x",
+                                  "new_code2": "Baru2026x"}, follow=True)
+        self.assertContains(r, "belum diganti")
+        self.assertEqual(nvr_login.recent_rejects(self.site), 1)
+        r = self.client.post(reverse("site_hik_code_change", args=[self.site.pk]),
+                             {"username": "admin", "password": "p", "new_code": "Baru2026x", "new_code2": "Beda2026x"},
+                             follow=True)
+        self.assertContains(r, "tidak sama")
+
+    def test_change_view_success_audited_without_code(self):
+        from unittest import mock
+
+        from monitoring.models import AuditLog
+
+        with mock.patch.object(hikconnect, "change_code", return_value=True) as m:
+            r = self.client.post(reverse("site_hik_code_change", args=[self.site.pk]),
+                                 {"username": "admin", "password": "p", "new_code": "Baru2026x",
+                                  "new_code2": "Baru2026x"}, follow=True)
+        m.assert_called_once_with("203.0.113.10:3881", ("admin", "p"), "Baru2026x")
+        self.assertContains(r, "sudah diganti")
+        log = AuditLog.objects.get(action="hik_code")
+        self.assertNotIn("Baru2026x", log.summary + str(log.changes))
+
+    def test_operator_blocked(self):
+        op = User.objects.create_user("op", password="x-pass-12345")
+        op.groups.add(Group.objects.get(name=OPERATOR))
+        self.client.force_login(op)
+        self.assertIn(self.client.post(reverse("site_hik_code", args=[self.site.pk])).status_code, (302, 403))
+        self.assertIn(self.client.post(reverse("site_hik_code_change", args=[self.site.pk])).status_code, (302, 403))
+
+
+class CodeDigestTests(PollTests):
+    def test_read_code_over_digest(self):
+        FakeNvr.ezviz = EZVIZ_ON
+        self.assertEqual(hikconnect.read_code(self.addr, ("monitor", "Rahasia-123")), "ABCDEF")
+        with self.assertRaises(hikconnect.CodeError) as cm:
+            hikconnect.read_code(self.addr, ("monitor", "salah"))
+        self.assertTrue(cm.exception.rejected)

@@ -152,6 +152,73 @@ def platform_access(request):
     })
 
 
+def _hik_url(site):
+    return reverse("site_detail", args=[site.pk]) + "#hik-connect"
+
+
+@require_POST
+@admin_required
+@never_cache
+@sensitive_post_parameters("password")
+def site_hik_code(request, pk):
+    """Tampilkan kode verifikasi Hik-Connect yang sedang dipakai NVR (Admin).
+
+    Dibaca langsung dari NVR, hanya ditampilkan di halaman ini, tidak disimpan. Tanpa password:
+    dicoba dengan akun monitor; kalau NVR tidak memberikan kodenya, Admin diminta akun admin NVR.
+    """
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    if not site.probe_target:
+        messages.error(request, "Alamat publik site ini belum diisi.")
+        return redirect(_hik_url(site))
+    username = (request.POST.get("username") or "").strip()[:32]
+    password = request.POST.get("password", "")
+    admin = (username, password) if username and password else None
+    try:
+        code = hikconnect.show_code(site, request.user, admin_creds=admin, monitor_creds=channels.credentials())
+    except hikconnect.CodeError as e:
+        messages.error(request, f"Kode Hik-Connect {site}: {e}")
+        return redirect(_hik_url(site))
+    finally:
+        del password, admin
+    ctx = _detail_ctx(request, site)
+    if code:
+        ctx["hik_code"] = code
+    else:
+        ctx["hik_code_need_admin"] = True
+    return render(request, "monitoring/site_detail.html", ctx)
+
+
+@require_POST
+@admin_required
+@sensitive_post_parameters("password", "new_code", "new_code2")
+def site_hik_code_change(request, pk):
+    """Ganti kode verifikasi Hik-Connect di NVR (Admin). Password admin NVR hanya dipakai sekali."""
+    site = get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+    username = (request.POST.get("username") or "").strip()[:32]
+    password = request.POST.get("password", "")
+    new, again = request.POST.get("new_code", ""), request.POST.get("new_code2", "")
+    try:
+        if not site.probe_target:
+            raise hikconnect.CodeError("alamat publik site ini belum diisi.")
+        if not username or not password:
+            raise hikconnect.CodeError("isi username dan password admin NVR.")
+        if new != again:
+            raise hikconnect.CodeError("kode baru dan ulangi kode baru tidak sama.")
+        verified = hikconnect.set_code(site, request.user, (username, password), new)
+    except hikconnect.CodeError as e:
+        messages.error(request, f"Kode Hik-Connect {site} belum diganti: {e}")
+        return redirect(_hik_url(site))
+    finally:
+        del password, new, again
+    if verified:
+        messages.success(request, f"Kode verifikasi Hik-Connect {site} sudah diganti dan terbaca ulang dari NVR. "
+                                  "HP yang sudah menambahkan NVR ini akan diminta kode baru.")
+    else:
+        messages.warning(request, f"Kode Hik-Connect {site} sudah dikirim ke NVR, tapi tidak bisa dibaca ulang untuk "
+                                  "dipastikan. Cek dengan tombol Tampilkan kode.")
+    return redirect(_hik_url(site))
+
+
 def _diff(form):
     changes = {}
     for name in form.changed_data:

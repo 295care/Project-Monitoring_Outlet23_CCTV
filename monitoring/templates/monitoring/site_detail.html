@@ -33,7 +33,8 @@
       </dl>
     </div>
     {% if user_is_admin and site.channel_check %}
-    <div class="box" id="hik-connect">
+    <div class="box hc-box" id="hik-connect">
+      <div class="hc-status">
       <h2 class="panel-title">Hik-Connect (Akses Platform)</h2>
       {% if hik %}
       <dl class="kv m" style="margin:10px 0 0">
@@ -48,7 +49,54 @@
       {% endif %}
       {% else %}<p class="small muted" style="margin:8px 0 0">Belum terbaca. Status dibaca bersama cek kamera tiap 5 menit.</p>{% endif %}
       <p class="tiny" style="margin:8px 0 0"><a href="{% url 'platform_access' %}">Lihat semua site →</a></p>
+      </div>
+      <div class="hc-code">
+        <h3 class="panel-title">Kode verifikasi</h3>
+        {% if hik_code %}
+        <p class="hc-value m" aria-label="Kode verifikasi saat ini">{{ hik_code }}</p>
+        <p class="tiny muted" style="margin:0">Dibaca langsung dari NVR barusan, tidak disimpan di website. Muat ulang halaman untuk menyembunyikan.</p>
+        {% elif hik_code_need_admin %}
+        <p class="small warn" style="margin:6px 0">NVR tidak memberikan kode ke akun monitor. Isi akun admin NVR untuk membacanya (dipakai sekali, tidak disimpan).</p>
+        <form method="post" action="{% url 'site_hik_code' site.pk %}" class="f" autocomplete="off">{% csrf_token %}
+          <label class="small">Username NVR <input name="username" value="admin" maxlength="32" autocomplete="off" required></label>
+          <label class="small">Password NVR <input name="password" type="password" autocomplete="new-password" required></label>
+          <button class="btn small primary" type="submit">Tampilkan kode</button>
+        </form>
+        {% else %}
+        <p class="hc-value m muted" aria-hidden="true">••••••••</p>
+        {% endif %}
+        {% if not site.is_archived and site.probe_target %}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          {% if not hik_code and not hik_code_need_admin %}<form method="post" action="{% url 'site_hik_code' site.pk %}">{% csrf_token %}<button class="btn small" type="submit">Tampilkan kode</button></form>{% endif %}
+          <button type="button" class="btn small" data-dialog="ganti-kode-hc">Ganti kode</button>
+        </div>
+        {% endif %}
+        <p class="tiny muted" style="margin:8px 0 0">Kode ini juga kata sandi enkripsi video Hik-Connect. Setiap kali dilihat atau diganti dicatat di audit log, tanpa isi kodenya.</p>
+      </div>
     </div>
+    <dialog class="modal" id="ganti-kode-hc" aria-labelledby="ganti-kode-hc-title">
+      <form method="post" action="{% url 'site_hik_code_change' site.pk %}" class="f" autocomplete="off">
+        {% csrf_token %}
+        <div class="mh">
+          <h2 id="ganti-kode-hc-title" class="mt">Ganti kode verifikasi Hik-Connect</h2>
+          <p class="small muted" style="margin:4px 0 0">{{ site.name }} · R{{ site.router_number }} · {{ site.probe_target }}</p>
+          <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+        </div>
+        <div class="mb">
+          <p class="help" style="margin:0">Kode baru dikirim langsung ke NVR. Isi akun admin NVR; password hanya dipakai sekali dan tidak disimpan. Login dicoba satu kali saja supaya NVR tidak mengunci IP server.</p>
+          <label>Kode baru <input name="new_code" type="password" minlength="6" maxlength="12" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]{6,12}" title="6 sampai 12 karakter: huruf besar, huruf kecil, dan angka" autocomplete="new-password" required></label>
+          <label>Ulangi kode baru <input name="new_code2" type="password" minlength="6" maxlength="12" autocomplete="new-password" required></label>
+          <p class="help" style="margin:0">6 sampai 12 karakter, hanya huruf dan angka, minimal satu huruf besar, satu huruf kecil, dan satu angka. Hindari urutan seperti 123 atau abc.</p>
+          <label>Username NVR <input name="username" value="admin" maxlength="32" autocomplete="off" required></label>
+          <label>Password NVR <input name="password" type="password" autocomplete="new-password" required></label>
+          <p class="help warn" style="margin:0">HP yang sudah menambahkan NVR ini di aplikasi Hik-Connect akan diminta memasukkan kode baru saat membuka video.</p>
+        </div>
+        <div class="mf">
+          <button type="button" class="btn" data-close>Batal</button>
+          <button class="btn primary" type="submit">Ganti kode</button>
+        </div>
+      </form>
+    </dialog>
     {% endif %}
     {% if fill_on %}
     <div class="box fill-box" id="data-kamera">

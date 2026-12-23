@@ -51,6 +51,16 @@ satu superuser (`python manage.py createsuperuser`), lalu tambah akun lain lewat
 **Pengaturan → Pengguna**. Password sementara 12 karakter tampil sekali dan wajib
 diganti saat login pertama. Login salah 5 kali mengunci akun 30 menit.
 
+### Akun terkunci
+
+Salah password 5 kali mengunci akun 30 menit, di halaman Masuk maupun `/kelola-akun/`.
+Kunci terbuka sendiri setelah 30 menit, atau dibuka Admin lain lewat **Pengaturan → Pengguna**.
+Kalau superuser terkunci dan tidak ada Admin lain, buka dari VPS (password tidak berubah):
+
+```bash
+sudo outlet23-manage buka_kunci NAMA_AKUN
+```
+
 ### Hak akses
 
 | Fitur | Viewer | Operator | Admin |

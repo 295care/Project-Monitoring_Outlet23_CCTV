@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("monitoring", "0026_audit_hik_code"),
+        ("monitoring", "0027_user_activity"),
     ]
 
     operations = [

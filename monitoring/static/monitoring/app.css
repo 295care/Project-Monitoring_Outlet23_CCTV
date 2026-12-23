@@ -811,3 +811,13 @@ html[data-theme="light"] .clip-row .clip-msg.bad { color: #b42318; }
   .hc-box { grid-template-columns: 1fr; }
   .hc-code { border-left: 0; padding-left: 0; border-top: 1px solid var(--line-2); padding-top: 12px; }
 }
+
+/* Filter log aktivitas: satu baris di desktop, dua kolom di HP. */
+form.f.logfilter { display: flex; flex-flow: row wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
+form.f.logfilter .grow { flex: 1 1 220px; }
+form.f.logfilter .btn { min-height: 38px; }
+@media (max-width: 760px) {
+  form.f.logfilter { display: grid; grid-template-columns: 1fr 1fr; }
+  form.f.logfilter label, form.f.logfilter select, form.f.logfilter input { min-width: 0; width: 100%; }
+  form.f.logfilter .grow, form.f.logfilter .btn { grid-column: 1 / -1; justify-content: center; }
+}

@@ -170,6 +170,30 @@ Uji sesekali bahwa backup benar-benar bisa dipulihkan (memakai database sementar
 sudo outlet23-backup --uji
 ```
 
+### Salinan otomatis ke Google Drive
+
+Siapkan sekali di [Google Cloud Console](https://console.cloud.google.com/), sebaiknya dengan akun Google
+khusus backup yang verifikasi 2 langkahnya aktif:
+
+1. Buat project baru, cari **Google Drive API**, klik **Enable**.
+2. **Google Auth Platform** → **Get started**: isi nama aplikasi dan email, pilih **External**.
+3. **Audience** → **Publish app**. Kalau dibiarkan "Testing", izinnya habis tiap 7 hari. Jika tombolnya
+   tidak aktif, isi dulu alamat website dan kebijakan privasi di menu **Branding**.
+4. **Clients** → **Create client** → jenis **TVs and Limited Input devices**. Salin Client ID dan Client Secret.
+
+Lalu di VPS:
+
+```bash
+sudo outlet23-backup --drive
+```
+
+Ketik Client ID dan Client Secret, buka alamat yang ditampilkan di HP atau laptop, lalu masukkan kodenya.
+Semua backup yang ada langsung diunggah ke folder **Backup CMS Outlet 23**, dan backup berikutnya ikut otomatis.
+Unggah ulang: `sudo outlet23-backup --drive-unggah`. Berhenti: `sudo outlet23-backup --drive-lepas`.
+
+Jangan simpan kunci backup di Google Drive yang sama. Penyusup yang menguasai VPS bisa ikut menghapus salinan
+di Drive (masih ada di Sampah Drive 30 hari kecuali dihapus permanen), jadi tetap unduh sesekali ke komputer lain.
+
 ### Memulihkan di server yang sama
 
 ```bash
@@ -185,10 +209,11 @@ Database lama tidak dihapus, hanya diganti namanya. Semua orang harus login ulan
 Jangan pulihkan di server yang sama, karena penyusup bisa masih punya akses.
 
 1. Siapkan VPS baru dan jalankan langkah 1 sampai 4 panduan ini.
-2. Pilih backup dari **sebelum** kejadian, salin ke VPS baru (mis. ke `/root/`), lalu jalankan
+2. Pilih backup dari **sebelum** kejadian (unduh dari Google Drive jika perlu), salin ke VPS baru (mis. ke `/root/`), lalu jalankan
    `sudo outlet23-backup --pulihkan /root/<nama file>`. Ketik kunci backup yang Anda simpan saat diminta.
 3. Ganti semua password: pengguna website (Pengaturan → Pengguna → Reset password), akun monitor NVR
-   (`sudo outlet23-nvr-monitor`), dan token bot Telegram (`sudo outlet23-telegram`). Atur ulang juga Prometheus.
+   (`sudo outlet23-nvr-monitor`), dan token bot Telegram (`sudo outlet23-telegram`). Cabut izin lama di
+   <https://myaccount.google.com/connections>, lalu sambungkan lagi Google Drive. Atur ulang juga Prometheus.
 4. Simpan kunci backup VPS baru (`sudo outlet23-backup --kunci`), karena kuncinya berbeda.
 
 ## Notifikasi Telegram kamera mati (grup tim CMS23)

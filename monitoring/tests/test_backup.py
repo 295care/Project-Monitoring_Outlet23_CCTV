@@ -102,3 +102,19 @@ class BackupTests(TestCase):
             self.assertContains(self.client.get(self.url), "--pasang")
             self.assertNotContains(self.client.get(reverse("dashboard")), "Buka menu Backup")
             self.assertContains(self.client.post(self.url, follow=True), "belum dipasang")
+
+    def drive(self, state="ok", age=timedelta(hours=1), error=""):
+        (self.dir / "drive.json").write_text(json.dumps({
+            "state": state, "error": error, "count": 3, "last_ok": (timezone.now() - age).isoformat()}))
+
+    def test_drive_status(self):
+        self.add()
+        self.assertContains(self.client.get(self.url), "belum disambungkan")
+        self.assertEqual(backup.state()["alert"], "")
+        self.drive()
+        self.assertContains(self.client.get(self.url), "lengkap")
+        self.drive("gagal", error="Izin Google sudah habis")
+        self.assertContains(self.client.get(self.url), "Izin Google sudah habis")
+        self.assertIn("Google Drive gagal", backup.state()["alert"])
+        self.drive(age=timedelta(days=3))
+        self.assertIn("sudah lama", backup.state()["alert"])

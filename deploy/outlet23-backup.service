@@ -11,4 +11,6 @@ IOSchedulingClass=idle
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
+# Pengaturan Google Drive (ID folder) ditulis ulang jika foldernya dihapus dari Drive.
+ReadWritePaths=/etc/outlet23
 ProtectHome=true

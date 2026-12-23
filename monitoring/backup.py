@@ -74,6 +74,20 @@ def _status():
         return "", None, ""
 
 
+def drive_state(now=None):
+    """Salinan di Google Drive (ditulis deploy/backup_drive.py), atau None jika belum disambungkan."""
+    now = now or timezone.now()
+    try:
+        data = json.loads((_dir() / "drive.json").read_text())
+        last_ok = datetime.fromisoformat(data["last_ok"]) if data.get("last_ok") else None
+        failed = data["state"] != "ok"
+        return {"failed": failed, "error": str(data.get("error", "")), "last_ok": last_ok,
+                "count": int(data.get("count") or 0),
+                "stale": last_ok is None or now - last_ok > STALE_AFTER}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def state(now=None):
     """Ringkasan untuk halaman Backup dan peringatan Admin."""
     now = now or timezone.now()
@@ -93,8 +107,13 @@ def state(now=None):
                  else f"Backup database terakhir sudah lama ({timezone.localtime(last.at):%d/%m/%Y %H:%M}).")
     else:
         alert = ""
+    drive = drive_state(now)
+    if not alert and drive and drive["failed"]:
+        alert = "Salinan backup ke Google Drive gagal."
+    elif not alert and drive and drive["stale"]:
+        alert = "Salinan backup ke Google Drive sudah lama tidak diperbarui."
     return {
-        "installed": True, "files": files, "last": last, "running": running, "waiting": waiting,
+        "drive": drive, "installed": True, "files": files, "last": last, "running": running, "waiting": waiting,
         "busy": running or waiting, "failed": failed, "failed_at": run_at if failed else None,
         "error": error or ("Proses berhenti di tengah jalan." if failed else ""),
         "stale": stale, "alert": alert, "total": sum(e.size for e in files),

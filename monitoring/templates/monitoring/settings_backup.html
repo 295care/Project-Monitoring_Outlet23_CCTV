@@ -22,6 +22,10 @@
       </p>
       {% if b.failed and not b.busy %}<p class="small muted">{{ b.error }}</p>{% endif %}
       <p class="small muted">{% if b.last %}Backup terakhir yang berhasil: <span class="m">{{ b.last.at|date:"d M Y H.i" }} WIB</span> · {{ b.last.size|filesizeformat }}{% else %}Belum ada backup yang berhasil.{% endif %}</p>
+      <p class="small muted">Salinan di Google Drive:
+        {% if not b.drive %}<span class="warn">belum disambungkan</span>. Jalankan di VPS: <span class="m">sudo outlet23-backup --drive</span>
+        {% else %}{% if b.drive.failed %}<strong class="crit">gagal</strong>. {{ b.drive.error }}{% elif b.drive.stale %}<strong class="warn">sudah lama tidak diperbarui</strong>{% else %}<strong style="color:var(--green)">lengkap</strong>{% endif %}
+        · {{ b.drive.count }} file{% if b.drive.last_ok %} · terakhir berhasil <span class="m">{{ b.drive.last_ok|date:"d M Y H.i" }} WIB</span>{% endif %}{% endif %}</p>
       <form method="post">{% csrf_token %}
         <button class="btn primary" type="submit"{% if b.busy %} disabled{% endif %}>Buat backup sekarang</button>
       </form>
@@ -51,7 +55,7 @@
     <section class="box">
       <h2 class="panel-title">Kalau server diretas atau rusak</h2>
       <ul class="small" style="margin:0;padding-left:18px;display:grid;gap:8px">
-        <li>Unduh backup secara berkala ke komputer lain. Backup yang hanya ada di VPS bisa ikut hilang.</li>
+        <li>Tetap unduh backup sesekali ke komputer lain. Penyusup yang menguasai VPS bisa menghapus backup di VPS dan juga salinannya di Google Drive.</li>
         <li>File yang diunduh terenkripsi. Untuk membukanya perlu kunci backup, yang hanya bisa dilihat di VPS: <span class="m">sudo outlet23-backup --kunci</span>. Simpan kunci itu di luar VPS, terpisah dari file backup.</li>
         <li>Pemulihan hanya lewat VPS, supaya akun website yang dibobol tidak bisa menimpa database.</li>
       </ul>

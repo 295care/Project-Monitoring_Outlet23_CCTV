@@ -260,6 +260,10 @@ mengenkripsinya (AES-256, GnuPG), lalu membacanya ulang sampai habis sebelum dia
   jadi tidak ikut di backup.
 * Tombol "Buat backup sekarang" hanya menaruh file permintaan; systemd yang menjalankannya sebagai root.
 * Admin melihat peringatan di website jika backup gagal atau lebih tua dari 36 jam.
+* Salinan di Google Drive (opsional): `sudo outlet23-backup --drive` sekali, lalu tiap backup ikut diunggah
+  oleh `deploy/backup_drive.py`. Izinnya `drive.file`, jadi hanya file buatannya sendiri yang bisa diakses.
+  Di Drive disimpan 90 backup harian dan 10 manual; yang lebih lama masuk Sampah.
+  Kode izinnya di `/etc/outlet23/backup-drive.json`, hanya bisa dibaca root.
 * Pemulihan hanya lewat VPS: lihat [deploy/PANDUAN-VPS.md](deploy/PANDUAN-VPS.md).
 
 ## Notifikasi Telegram kamera mati

@@ -6,6 +6,9 @@
 #   sudo outlet23-backup --uji [file]         # uji: pulihkan ke database sementara, lalu dibuang
 #   sudo outlet23-backup --pulihkan <file>    # ganti isi database dengan isi file backup
 #   sudo outlet23-backup --kunci              # tampilkan kunci backup (simpan di luar VPS!)
+#   sudo outlet23-backup --drive              # sambungkan Google Drive (salinan di luar VPS)
+#   sudo outlet23-backup --drive-unggah       # unggah sekarang file yang belum ada di Drive
+#   sudo outlet23-backup --drive-lepas        # berhenti menyalin ke Google Drive
 #   sudo outlet23-backup --pasang             # pasang/perbarui jadwal (otomatis ikut outlet23-update)
 #
 # File ada di /var/backups/outlet23, milik root: aplikasi web hanya bisa membaca (untuk tombol
@@ -21,6 +24,7 @@ APP=/srv/outlet23
 APP_USER=outlet23
 ENV_FILE=/etc/outlet23/outlet23.env
 KEY=/etc/outlet23/backup.key
+DRIVE_CONF=/etc/outlet23/backup-drive.json
 DIR=/var/backups/outlet23
 REQ_ROOT=/var/lib/outlet23-backup
 REQ_DIR=$REQ_ROOT/minta
@@ -131,6 +135,13 @@ backup() {
     write_status ok "$name" ""
     RECORD=0
     say "Selesai: $DIR/$name ($(du -h "$DIR/$name" | cut -f1))"
+    exec 9>&-
+    # Gagal mengunggah tidak membatalkan backup di VPS; dicoba lagi pada backup berikutnya
+    # dan terlihat sebagai peringatan di website.
+    if [ -f "$DRIVE_CONF" ]; then
+        timeout 7200 python3 -I "$APP/deploy/backup_drive.py" unggah \
+            || echo "Salinan ke Google Drive belum berhasil; backup di VPS tetap aman."
+    fi
 }
 
 # Pulihkan file $1 ke database baru $2. Kunci dipakai dari server, atau diketik jika tidak cocok.
@@ -245,6 +256,12 @@ case "${1:-}" in
         [ -s "$KEY" ] || die "Kunci belum ada. Jalankan: sudo outlet23-backup --pasang"
         echo "Kunci backup (simpan di luar VPS, jangan kirim lewat chat):"
         cat "$KEY" ;;
+    --drive)
+        [ -f "$KEY" ] || die "Backup belum dipasang. Jalankan: sudo outlet23-backup --pasang"
+        python3 -I "$APP/deploy/backup_drive.py" hubungkan
+        python3 -I "$APP/deploy/backup_drive.py" unggah ;;
+    --drive-unggah) python3 -I "$APP/deploy/backup_drive.py" unggah ;;
+    --drive-lepas) python3 -I "$APP/deploy/backup_drive.py" lepas ;;
     --pasang) setup ;;
-    *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import dateformat, timezone
@@ -13,7 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from . import autofill, channels, hikconnect, kamera_terakhir, nvr_login
+from . import autofill, backup, channels, hikconnect, kamera_terakhir, nvr_login
 from . import history as hist
 from . import quality
 from . import reports
@@ -1058,6 +1058,42 @@ def settings_users(request):
         "inactive_count": User.objects.filter(is_active=False).count(),
         "audit": AuditLog.objects.filter(action="user").select_related("user")[:8],
     })
+
+
+@never_cache
+@admin_required
+def settings_backup(request):
+    """Status backup database, minta backup baru, dan daftar unduhan. Pemulihan hanya lewat VPS."""
+    if request.method == "POST":
+        try:
+            backup.request_now()
+        except backup.BackupError as e:
+            messages.error(request, str(e))
+        else:
+            record_audit(request.user, "backup", None, "Minta backup database dari website")
+            messages.success(request, "Backup diminta. Biasanya selesai dalam satu menit.")
+        return redirect("settings_backup")
+    return render(request, "monitoring/settings_backup.html", {
+        "nav": "settings", "tab": "backup", "b": backup.state(),
+        "audit": AuditLog.objects.filter(action="backup").select_related("user")[:8],
+    })
+
+
+@require_POST
+@admin_required
+@never_cache
+def backup_download(request):
+    name = request.POST.get("file", "")
+    path = backup.find(name)
+    if path is None:
+        raise Http404
+    try:
+        f = path.open("rb")
+    except OSError:
+        messages.error(request, "File backup tidak bisa dibaca atau sudah dihapus.")
+        return redirect("settings_backup")
+    record_audit(request.user, "backup", None, f"Unduh backup {name}")
+    return FileResponse(f, as_attachment=True, filename=name, content_type="application/octet-stream")
 
 
 def _user_action(request, action):

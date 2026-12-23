@@ -1,0 +1,14 @@
+# Backup atas permintaan Admin dari website. Dijalankan oleh outlet23-backup-minta.path.
+[Unit]
+Description=Dashboard CMS Outlet 23: backup database (diminta dari website)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/outlet23-backup --minta
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

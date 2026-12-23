@@ -32,6 +32,8 @@ systemctl daemon-reload
 systemctl restart outlet23
 # Jadwal kamera per kanal hanya jalan jika akun monitor NVR sudah diatur.
 [ -f /etc/outlet23/nvr-monitor.env ] && systemctl enable --now outlet23-kanal.timer >/dev/null 2>&1 || true
+# Backup database terenkripsi tiap malam; kunci hanya dibuat sekali.
+bash deploy/outlet23-backup --pasang || echo "   Backup gagal dipasang; jalankan: sudo bash /srv/outlet23/deploy/outlet23-backup --pasang"
 sleep 2
 systemctl is-active --quiet outlet23 && echo "Selesai. Layanan berjalan." || { journalctl -u outlet23 -n 40 --no-pager; exit 1; }
 # Tolak bot yang membuka IP server langsung (tidak mengubah situs lain).

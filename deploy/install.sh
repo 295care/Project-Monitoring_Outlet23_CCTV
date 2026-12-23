@@ -158,6 +158,9 @@ else
     echo "Jadwal catat_offline: belum aktif (STATUS_SOURCE bukan prometheus)."
 fi
 
+# Backup database terenkripsi tiap malam (menu Pengaturan > Backup).
+bash "$APP_DIR/deploy/outlet23-backup" --pasang || warn "Backup belum aktif. Ulangi: sudo bash $APP_DIR/deploy/outlet23-backup --pasang"
+
 say "8/9 Mengatur Nginx dan firewall (situs lain tidak diubah)"
 SERVER_NAME="${DOMAIN:-_}"
 sed "s/__SERVER_NAME__/$SERVER_NAME/; s/__PORT__/$PORT/" "$APP_DIR/deploy/nginx-outlet23.conf" \
@@ -201,5 +204,6 @@ cat <<MSG
 Langkah berikutnya:
   1. Buat akun admin pertama:   outlet23-manage createsuperuser
   2. Cek status layanan:        systemctl status outlet23
-  3. Update setelah ada perubahan di GitHub:   outlet23-update
+  3. Simpan kunci backup di luar VPS:   outlet23-backup --kunci
+  4. Update setelah ada perubahan di GitHub:   outlet23-update
 MSG

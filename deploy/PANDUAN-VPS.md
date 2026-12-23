@@ -145,12 +145,51 @@ Data asli dan Prometheus disambungkan di tahap berikutnya.
 |---|---|
 | Ambil update terbaru dari GitHub | `outlet23-update` |
 | Atur / uji notifikasi Telegram kamera mati | `sudo outlet23-telegram` / `sudo outlet23-telegram --uji` |
+| Backup database sekarang / lihat daftar | `sudo outlet23-backup` / `sudo outlet23-backup --daftar` |
 | Cek layanan jalan atau tidak | `systemctl status outlet23` |
 | Lihat log aplikasi | `journalctl -u outlet23 -n 100 --no-pager` |
 | Restart aplikasi | `systemctl restart outlet23` |
 | Perintah Django lain | `outlet23-manage <perintah>` (mis. `outlet23-manage cek_prometheus`) |
 | Ubah pengaturan | `nano /etc/outlet23/outlet23.env` lalu `systemctl restart outlet23` |
 | Tolak bot yang membuka IP server langsung | `outlet23-nginx-default` (otomatis ikut `outlet23-update`; hanya dipasang jika dashboard memakai domain dan belum ada `default_server` lain) |
+
+## Backup dan pemulihan database
+
+Backup jalan otomatis tiap malam pukul 02.30 WIB dan terlihat di website: **Pengaturan → Backup** (Admin).
+
+**Wajib sekali setelah dipasang:** tampilkan kunci backup, lalu simpan di luar VPS (mis. password manager).
+Tanpa kunci ini, file backup tidak bisa dibuka lagi kalau VPS hilang.
+
+```bash
+sudo outlet23-backup --kunci
+```
+
+Uji sesekali bahwa backup benar-benar bisa dipulihkan (memakai database sementara, data asli tidak disentuh):
+
+```bash
+sudo outlet23-backup --uji
+```
+
+### Memulihkan di server yang sama
+
+```bash
+sudo outlet23-backup --daftar
+sudo outlet23-backup --pulihkan outlet23-otomatis-20261223-023000.dump.gpg
+```
+
+Perintah ini menampilkan isi backup dulu dan baru mengganti database setelah Anda mengetik `PULIHKAN`.
+Database lama tidak dihapus, hanya diganti namanya. Semua orang harus login ulang.
+
+### Jika VPS diretas
+
+Jangan pulihkan di server yang sama, karena penyusup bisa masih punya akses.
+
+1. Siapkan VPS baru dan jalankan langkah 1 sampai 4 panduan ini.
+2. Pilih backup dari **sebelum** kejadian, salin ke VPS baru (mis. ke `/root/`), lalu jalankan
+   `sudo outlet23-backup --pulihkan /root/<nama file>`. Ketik kunci backup yang Anda simpan saat diminta.
+3. Ganti semua password: pengguna website (Pengaturan → Pengguna → Reset password), akun monitor NVR
+   (`sudo outlet23-nvr-monitor`), dan token bot Telegram (`sudo outlet23-telegram`). Atur ulang juga Prometheus.
+4. Simpan kunci backup VPS baru (`sudo outlet23-backup --kunci`), karena kuncinya berbeda.
 
 ## Notifikasi Telegram kamera mati (grup tim CMS23)
 

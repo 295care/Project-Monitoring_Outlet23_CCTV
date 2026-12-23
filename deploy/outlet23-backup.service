@@ -1,0 +1,14 @@
+# Backup database terenkripsi tiap malam. Dijalankan oleh outlet23-backup.timer.
+[Unit]
+Description=Dashboard CMS Outlet 23: backup database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/outlet23-backup --otomatis
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

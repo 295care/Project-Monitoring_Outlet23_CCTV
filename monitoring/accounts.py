@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from django import forms
 from django.contrib import messages
+from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView, PasswordChangeView
@@ -61,6 +62,10 @@ class LockingAuthenticationForm(AuthenticationForm):
             sec.failed_logins, sec.locked_until = 0, None
             sec.save()
         return data
+
+
+class LockingAdminForm(LockingAuthenticationForm, AdminAuthenticationForm):
+    """Login /kelola-akun/ dengan kunci akun yang sama seperti halaman Masuk."""
 
 
 class CmsLoginView(LoginView):

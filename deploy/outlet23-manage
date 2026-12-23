@@ -3,6 +3,7 @@
 # Contoh: outlet23-manage createsuperuser
 #         outlet23-manage catat_offline
 #         outlet23-manage cek_prometheus
+#         outlet23-manage buka_kunci NAMA_AKUN
 set -e
 [ "$(id -u)" -eq 0 ] || { echo "Jalankan sebagai root: sudo outlet23-manage $*"; exit 1; }
 cd /srv/outlet23

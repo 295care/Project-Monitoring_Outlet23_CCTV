@@ -353,15 +353,15 @@ def save(site, res, now=None):
 
 # --- Aktif bertahap -----------------------------------------------------------------------
 
-def scope():
+def scope(feature=FEATURE):
     """"semua", atau himpunan nomor router yang dicek."""
-    text = FeatureScope.objects.filter(name=FEATURE).values_list("routers", flat=True).first() or ""
+    text = FeatureScope.objects.filter(name=feature).values_list("routers", flat=True).first() or ""
     return ALL if text == ALL else {int(x) for x in text.split(",") if x}
 
 
-def set_scope(value):
+def set_scope(value, feature=FEATURE):
     text = ALL if value == ALL else ",".join(str(n) for n in sorted(value))
-    FeatureScope.objects.update_or_create(name=FEATURE, defaults={"routers": text})
+    FeatureScope.objects.update_or_create(name=feature, defaults={"routers": text})
 
 
 def check_all(creds, reader=read, now=None, workers=8):
@@ -501,7 +501,8 @@ def summaries(sites, now=None):
     return {pk: summarize(r, chans.get(pk, []), alias.get(pk), now) for pk, r in rows.items()}
 
 
-FILTERS = [("semua", "Semua"), ("hardisk", "Hardisk bermasalah"), ("kamera", "Kamera tidak merekam"),
+FILTERS = [("semua", "Semua"), ("hardisk", "Hardisk bermasalah"), ("mulai", "Hardisk mulai rusak"),
+           ("kamera", "Kamera tidak merekam"),
            ("normal", "Normal"), ("lain", "Belum bisa dicek")]
 
 
@@ -527,7 +528,10 @@ def _key(site, s, nvr_status):
 
 def overview(sites, snap, now=None):
     """Baris halaman Hardisk & Rekaman (yang bermasalah di atas) dan jumlah per kategori."""
+    from . import smart
+
     data = summaries(sites, now)
+    disks = smart.summaries(sites, {pk: s["hdd_state"] for pk, s in data.items()}, now)
     out = []
     for site in sites:
         s = data.get(site.pk)
@@ -537,10 +541,16 @@ def overview(sites, snap, now=None):
         if not text and not s["all_known"]:
             left = s["total"] - s["known"]
             s["reasons"].append(f"{left} kamera belum bisa dicek" if s["known"] else "Rekaman belum bisa dicek")
-        out.append({"site": site, "s": s, "nvr": nvr, "key": key, "text": text})
-    rank = {"hardisk": 0, "kamera": 1, "lain": 2, "normal": 3}
+        disk = disks.get(site.pk) if not text else None
+        # Satu site bisa masuk dua kategori: hardisk mulai rusak dan sekaligus ada kamera yang tidak merekam.
+        keys = {key}
+        if key != "hardisk" and disk and disk["health"] and disk["health"].failing:
+            keys = (keys - {"normal"}) | {"mulai"}
+            key = "mulai"
+        out.append({"site": site, "s": s, "nvr": nvr, "key": key, "keys": keys, "text": text, "disk": disk})
+    rank = {"hardisk": 0, "mulai": 1, "kamera": 2, "lain": 3, "normal": 4}
     out.sort(key=lambda r: (rank[r["key"]], r["site"].router_number))
-    counts = {k: sum(1 for r in out if r["key"] == k) for k in rank}
+    counts = {k: sum(1 for r in out if k in r["keys"]) for k in rank}
     counts["semua"] = len(out)
     return out, counts
 

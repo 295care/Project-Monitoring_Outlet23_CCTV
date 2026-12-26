@@ -323,6 +323,7 @@ class AuditLog(models.Model):
         ("stream_codec", "Codec stream NVR"),
         ("hik_code", "Kode Hik-Connect"),
         ("backup", "Backup database"),
+        ("hdd_test", "Tes hardisk"),
     ]
 
     at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -840,6 +841,72 @@ class HddEvent(models.Model):
     class Meta:
         ordering = ["-started_at"]
         indexes = [models.Index(fields=["site", "-started_at"])]
+
+
+class HddSmart(models.Model):
+    """Data S.M.A.R.T. hardisk NVR yang terakhir terbaca (lihat smart.py)."""
+
+    OK, NO_ACCESS, UNSUPPORTED, UNKNOWN, FAILED = "ok", "no_access", "unsupported", "unknown", "failed"
+    STATES = [
+        (OK, "Terbaca"),
+        (NO_ACCESS, "Akun monitor belum punya izin membaca detail hardisk di NVR ini"),
+        (UNSUPPORTED, "NVR ini tidak menyediakan detail hardisk"),
+        (UNKNOWN, "NVR tidak memberi data detail hardisk yang bisa dibaca"),
+        (FAILED, "NVR tidak bisa dihubungi saat membaca detail hardisk"),
+    ]
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="smart")
+    state = models.CharField(max_length=12, choices=STATES)
+    tried_at = models.DateTimeField()
+    next_try_at = models.DateTimeField()
+    # Kapan data di bawah ini berhasil dibaca; null = belum pernah.
+    read_at = models.DateTimeField(null=True, blank=True)
+    hdd_id = models.CharField(max_length=8, blank=True, default="")
+    temperature = models.PositiveSmallIntegerField(null=True, blank=True)
+    power_on_days = models.PositiveIntegerField(null=True, blank=True)
+    self_eval = models.CharField(max_length=20, blank=True, default="")
+    all_eval = models.CharField(max_length=20, blank=True, default="")
+    test_state = models.CharField(max_length=30, blank=True, default="")
+    test_percent = models.IntegerField(null=True, blank=True)
+    # [{"id", "value", "worst", "threshold", "raw"}]
+    attributes = models.JSONField(default=list, blank=True)
+
+    def __str__(self):
+        return f"{self.site} · S.M.A.R.T. {self.get_state_display()}"
+
+
+class HddSample(models.Model):
+    """Jumlah sektor rusak per hari, untuk melihat apakah bertambah."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="hdd_samples")
+    day = models.DateField()
+    sectors = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "day"], name="hddsample_site_day")]
+
+
+class HddTest(models.Model):
+    """Riwayat tes hardisk yang dimulai dari website."""
+
+    SHORT, EXPANDED = "short", "expanded"
+    KINDS = [(SHORT, "Tes singkat"), (EXPANDED, "Tes lengkap")]
+    RUNNING, PASSED, FAILED, ABORTED, UNREAD = "running", "passed", "failed", "aborted", "unread"
+    STATUSES = [(RUNNING, "Berjalan"), (PASSED, "Lulus"), (FAILED, "Gagal"), (ABORTED, "Dibatalkan"),
+                (UNREAD, "Hasil tidak terbaca")]
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="hdd_tests")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    kind = models.CharField(max_length=10, choices=KINDS)
+    status = models.CharField(max_length=10, choices=STATUSES, default=RUNNING)
+    percent = models.IntegerField(null=True, blank=True)
+    # NVR sudah pernah melaporkan tes ini berjalan, jadi hasil berikutnya pasti milik tes ini.
+    seen_running = models.BooleanField(default=False)
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
 
 
 class FeatureScope(models.Model):

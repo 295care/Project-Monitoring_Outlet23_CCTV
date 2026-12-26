@@ -623,6 +623,20 @@ table.w.camw td, table.w.camw tbody th { color: #ffe7a6; }
 .w .cam-ch { font-size: 18px; color: #f5d78e; }
 /* Hardisk dan status rekam */
 .st-hdd { display: inline-block; background: var(--red); color: #fff; border-radius: 3px; padding: 2px 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+/* Kesehatan hardisk: warna mengikuti tingkatnya */
+.good { --hc: var(--green); } .watch, .weak { --hc: var(--amber); } .hp.bad, .hl.bad { --hc: var(--red-text); }
+.hb { display: block; height: 10px; border-radius: 5px; background: var(--line-2); overflow: hidden; margin: 6px 0 8px; }
+.hb i { display: block; height: 100%; border-radius: 5px; background: var(--hc); }
+.hp { display: flex; align-items: center; gap: 8px; } .hp b { min-width: 42px; color: var(--hc); } .hp .hb { width: 54px; height: 6px; margin: 0; }
+.hl { display: flex; align-items: center; gap: 22px; margin-top: 12px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 14px 18px; color: var(--text-2); }
+.hl .n { font-size: 52px; font-weight: 600; line-height: 1; color: var(--hc, var(--muted)); } .hl .r { flex: 1; min-width: 0; } .hl-title { font-size: 15px; color: var(--hc); }
+.hfig { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+.hfig > div { background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 10px 12px; }
+.hfig b { display: block; font-size: 20px; font-weight: 600; margin: 2px 0; } .hfig small { font-size: 11px; color: var(--muted); }
+.t tr.hot > * { background: rgba(240, 180, 41, .09); }
+.ok-text { color: var(--green); }
+dialog.modal input[type=radio] { width: 16px; height: 16px; min-height: 0 !important; padding: 0; flex: none; accent-color: #2563c9; }
+@media (max-width: 600px) { .hl { flex-direction: column; align-items: stretch; gap: 10px; } }
 .rk { display: grid; gap: 2px; font-size: 12px; margin-top: 6px; }
 .rk .g { color: var(--green); } .rk .a { color: var(--amber); } .rk .r { color: var(--red-text); font-weight: 600; }
 .recline { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--line-2); }

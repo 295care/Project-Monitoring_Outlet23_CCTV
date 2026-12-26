@@ -126,6 +126,7 @@ DJANGO_DEBUG=1 python manage.py test
 | `/` | Dashboard: kartu Offline / Online / Kamera bermasalah / Belum terverifikasi (bisa diklik untuk filter), pencarian outlet, router, SN, atau IP, tabel atau ubin, panel Baru Pulih dan Kanal NVR Hampir Penuh, refresh otomatis | Semua |
 | `/tv/` | Mode layar TV: huruf besar, hanya gangguan (NVR offline dan kamera bermasalah) | Semua |
 | `/sites/` | Kelola Site: tab Aktif dan Arsip, temuan yang perlu dicek, audit log | Operator, Admin |
+| `/sites/<id>/hardisk/` | Detail hardisk: persentase kesehatan, data S.M.A.R.T., dan tes hardisk (tes khusus Admin) | Operator, Admin |
 | `/sites/hardisk-rekaman/` | Hardisk & Rekaman: kondisi hardisk NVR dan kamera yang tidak merekam di semua site | Operator, Admin |
 | `/sites/tambah/` | Formulir Tambah Site | Admin |
 | `/sites/<id>/` | Detail NVR, riwayat SN, riwayat catatan offline, Ganti NVR, Tutup permanen (Admin) | Operator, Admin |
@@ -272,6 +273,24 @@ sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan 12     # tampilkan ro
 sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan semua  # semua site, termasuk site baru nanti
 sudo bash /srv/outlet23/deploy/outlet23-rekaman --matikan
 ```
+
+### Detail, kesehatan, dan tes hardisk
+
+Kode: `monitoring/smart.py`. Data S.M.A.R.T. dibaca tiap 6 jam dengan akun `monitor`, diaktifkan terpisah:
+
+```bash
+sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart                # uji satu NVR, hanya ditampilkan
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan 12     # aktif untuk router 12
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan semua
+```
+
+- NVR tidak memberi persentase, jadi **Kesehatan** adalah perkiraan CMS: 100% dikurangi sektor rusak (10-60),
+  sektor menunggu dialihkan dan gagal dibaca (15-50 masing-masing), suhu mulai 55°C (5-10), dan umur di atas
+  3 tahun (10-20). Dinilai NVR punya sektor rusak: paling tinggi 69%. Dinilai gagal, error, atau tes
+  terakhir gagal: paling tinggi 20%. Tanpa data yang cukup tampil "—".
+- Di bawah 70% masuk kategori **Hardisk mulai rusak**, di bawah 30% tertulis **Segera ganti**.
+- **Tes hardisk** (singkat atau lengkap) hanya untuk Admin dan memakai akun admin NVR. Password dipakai sekali,
+  tidak disimpan, dan login dicoba satu kali. Tes tidak menghapus rekaman.
 
 ## Backup database
 

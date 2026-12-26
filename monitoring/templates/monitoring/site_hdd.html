@@ -1,0 +1,109 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Detail hardisk {{ site }}{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <p style="margin:0 0 10px"><a class="btn small back-btn" href="{% url 'recording_page' %}">← Kembali ke Hardisk &amp; Rekaman</a></p>
+    <h1>Detail hardisk <span class="m muted" style="font-size:16px"><a class="site-link" href="{% url 'site_detail' site.pk %}#hardisk">{{ site.name }}</a> · R{{ site.router_number }} · {{ site.site_id }}</span></h1>
+  </div>
+</div>
+<div class="cols">
+  <section>
+    <div class="box">
+      <h2 class="panel-title">Kondisi HDD{% if row.hdd_id %} {{ row.hdd_id }}{% endif %}</h2>
+      {% if rec.hdd_problem %}<div class="recsum hdd">Hardisk <b>{{ rec.get_hdd_state_display|lower }}</b> sejak {{ rec.hdd_since|date:"d M H.i" }} WIB.{% if has_data %} Data di bawah adalah yang terakhir terbaca.{% endif %}</div>{% endif %}
+      {% if row and row.state != "ok" %}<div class="recsum">{{ row.get_state_display }} (dicoba {{ row.tried_at|date:"d M H.i" }} WIB).</div>{% endif %}
+      {% if stale %}<div class="recsum">Data ini sudah lama, terakhir dibaca {{ row.read_at|date:"d M H.i" }} WIB.</div>{% endif %}
+      {% if has_data %}
+      <div class="hl {{ health.level }}">
+        <div><small class="cap">Kesehatan</small><div class="n m">{% if health %}{{ health.percent }}%{% else %}—{% endif %}</div></div>
+        <div class="r">
+          {% if health %}
+          <b class="hl-title">{{ health.title }}</b>
+          <div class="hb"><i style="width:{{ health.percent }}%"></i></div>
+          <div class="small">{% if health.cuts %}100% dikurangi {% for p, why in health.cuts %}{% if not forloop.first %}{% if forloop.last %} dan {% else %}, {% endif %}{% endif %}<b>{{ p }}%</b> karena {{ why }}{% endfor %}.{% elif not health.cap %}Tidak ada sektor rusak, suhu dan umur hardisk masih wajar.{% endif %} {{ health.cap }}</div>
+          <div class="tiny muted" style="margin-top:3px">Perkiraan CMS dari data S.M.A.R.T., bukan angka resmi pabrik hardisk.</div>
+          {% else %}<span class="small muted">{% if rec.hdd_state == "missing" %}Hardisk tidak terbaca di NVR.{% else %}NVR tidak memberi jumlah sektor rusak, jadi kesehatan belum bisa dihitung.{% endif %}</span>{% endif %}
+        </div>
+      </div>
+      <div class="hfig">
+        <div><small>KAPASITAS</small><b class="m">{{ size|default:"—" }}</b><small>{% if size %}sisa {{ free|default:"0 GB, ditimpa otomatis" }}{% endif %}</small></div>
+        <div><small>SUHU</small><b class="m {% if row.temperature >= 55 %}warn{% endif %}">{% if row.temperature %}{{ row.temperature }}°C{% else %}—{% endif %}</b><small>{% if row.temperature >= 55 %}panas, cek ventilasi NVR{% elif row.temperature %}wajar{% endif %}</small></div>
+        <div><small>SEKTOR RUSAK</small><b class="m {% if sectors %}warn{% endif %}">{{ sectors|default_if_none:"—" }}</b><small>{% if growth.n %}naik {{ growth.n }} dalam {{ growth.days }} hari{% elif growth %}tidak bertambah dalam {{ growth.days }} hari{% endif %}</small></div>
+        <div><small>LAMA MENYALA</small><b class="m">{% if row.power_on_days is not None %}{{ row.power_on_days }} hari{% else %}—{% endif %}</b></div>
+      </div>
+      <dl class="kv m" style="margin:14px 0 0">
+        <dt>Penilaian hardisk</dt><dd>{% if row.self_eval == "ok" %}<span class="st-on">LULUS</span>{% elif row.self_eval == "error" %}<span class="st-hdd">GAGAL</span>{% else %}<span class="small muted">{{ row.self_eval|default:"tidak ada" }}</span>{% endif %}</dd>
+        <dt>Penilaian NVR</dt><dd>{% if row.all_eval == "functional" %}<span class="st-on">BERFUNGSI</span>{% elif row.all_eval == "badsectors" %}<span class="st-cam">ADA SEKTOR RUSAK</span>{% elif row.all_eval == "fault" %}<span class="st-hdd">RUSAK</span>{% else %}<span class="small muted">{{ row.all_eval|default:"tidak ada" }}</span>{% endif %}</dd>
+        <dt>Dicek</dt><dd class="small">{{ row.read_at|date:"d M H.i" }} WIB{% if enabled %}, dibaca otomatis tiap 6 jam{% endif %}</dd>
+      </dl>
+      {% elif not row %}
+      <p class="small muted" style="margin:10px 0 0">{% if not can_read %}Hardisk tidak terbaca di NVR, jadi detailnya belum ada.{% elif enabled %}Belum dibaca. Data pertama tampil sekitar 5 menit setelah NVR online.{% else %}Pembacaan otomatis belum diaktifkan untuk site ini. Tekan "Baca ulang sekarang" untuk membacanya sekali.{% endif %}</p>
+      {% endif %}
+    </div>
+    {% if attributes %}
+    <div class="box">
+      <h2 class="panel-title">Data S.M.A.R.T.</h2>
+      <div class="tablewrap" style="margin-top:8px"><table class="t">
+        <thead><tr><th scope="col">ID</th><th scope="col">Arti</th><th scope="col">Nilai</th><th scope="col">Terburuk</th><th scope="col">Batas</th><th scope="col">Angka asli</th><th scope="col">Kondisi</th></tr></thead>
+        <tbody>
+        {% for a in attributes %}<tr{% if a.hot %} class="hot"{% endif %}>
+          <td class="m">{{ a.id }}</td><td>{{ a.name }}<div class="tiny muted">{{ a.original }}</div></td>
+          <td class="m">{{ a.value|default_if_none:"—" }}</td><td class="m">{{ a.worst|default_if_none:"—" }}</td>
+          <td class="m">{{ a.threshold|default_if_none:"—" }}</td><td class="m">{{ a.raw|default_if_none:"—" }}</td>
+          <td class="small {% if a.hot %}warn{% else %}muted{% endif %}">{{ a.note }}</td>
+        </tr>{% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+    {% endif %}
+  </section>
+  <aside>
+    <div class="box">
+      <h2 class="panel-title">Tes hardisk</h2>
+      {% if running %}<p class="small" style="margin:8px 0 0"><b class="warn">{{ running.get_kind_display }} sedang berjalan{% if running.percent is not None %} · {{ running.percent }}%{% endif %}</b></p>
+      <p class="tiny muted" style="margin:2px 0 0">Mulai {{ running.started_at|date:"d M H.i" }} WIB · hasil diperbarui tiap 5 menit</p>
+      {% elif last_test %}<p class="small" style="margin:8px 0 0">Hasil tes terakhir: <b class="{% if last_test.status == 'passed' %}ok-text{% elif last_test.status == 'failed' %}crit{% else %}warn{% endif %}">{{ last_test.get_status_display }}</b></p>
+      <p class="tiny muted" style="margin:2px 0 0">{{ last_test.get_kind_display }} · {{ last_test.finished_at|date:"d M H.i" }} WIB</p>
+      {% else %}<p class="small muted" style="margin:8px 0 0">Belum pernah dites dari website.</p>{% endif %}
+      {% if can_read %}
+      <div class="actions">
+        {% if user_is_admin and not running %}<button type="button" class="btn primary" data-dialog="tes-hardisk">Mulai tes hardisk</button>{% endif %}
+        <form method="post" action="{% url 'site_hdd_refresh' site.pk %}">{% csrf_token %}<button class="btn" type="submit">Baca ulang sekarang</button></form>
+      </div>
+      {% endif %}
+      {% if not user_is_admin %}<p class="tiny muted" style="margin:10px 0 0">Tes hardisk hanya untuk Admin.</p>{% endif %}
+    </div>
+    {% if tests %}
+    <div class="box">
+      <h2 class="panel-title">Riwayat tes</h2>
+      <ul class="list small">{% for t in tests %}<li><span>{{ t.get_kind_display }}</span><span class="{% if t.status == 'passed' %}ok-text{% elif t.status == 'failed' %}crit{% else %}warn{% endif %}">{{ t.get_status_display }}</span><span class="full">{{ t.started_at|date:"d M H.i" }} · {{ t.user.get_username|default:"—" }}</span></li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% if user_is_admin and can_read and not running %}
+<dialog class="modal" id="tes-hardisk" aria-labelledby="tes-hardisk-title">
+  <form method="post" action="{% url 'site_hdd_test' site.pk %}" class="f" autocomplete="off">
+    {% csrf_token %}
+    <div class="mh">
+      <h2 id="tes-hardisk-title" class="mt">Mulai tes hardisk</h2>
+      <p class="small muted" style="margin:4px 0 0">{{ site.name }} · R{{ site.router_number }}</p>
+      <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+    </div>
+    <div class="mb">
+      <label class="check"><input type="radio" name="kind" value="short" checked> <span><b>Tes singkat</b>: beberapa menit, untuk pengecekan awal</span></label>
+      <label class="check"><input type="radio" name="kind" value="expanded"> <span><b>Tes lengkap</b>: bisa berjam-jam, memeriksa seluruh permukaan hardisk</span></label>
+      <p class="help" style="margin:0">Tes hanya memeriksa. Rekaman tidak dihapus dan hardisk tidak diformat.</p>
+      <label>Username NVR <input name="username" value="admin" maxlength="32" autocomplete="off" required></label>
+      <label>Password NVR <input name="password" type="password" autocomplete="new-password" required></label>
+      <p class="help" style="margin:0">Akun monitor hanya bisa melihat, jadi tes memakai akun admin NVR. Password dipakai sekali dan tidak disimpan. Login dicoba satu kali saja supaya NVR tidak mengunci IP server.</p>
+    </div>
+    <div class="mf">
+      <button type="button" class="btn" data-close>Batal</button>
+      <button class="btn primary" type="submit">Mulai tes</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

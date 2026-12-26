@@ -14,14 +14,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from . import autofill, backup, channels, hikconnect, kamera_terakhir, nvr_login
+from . import autofill, backup, channels, hikconnect, kamera_terakhir, nvr_login, rekaman
 from . import history as hist
 from . import quality
 from . import reports
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
 from .forms import CloseSiteForm, MaintenanceForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
-from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, NvrRecord, OfflineReason, Site, UserActivity, UserSecurity
+from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, NvrRecord, OfflineReason, RecordingStatus, Site, UserActivity, UserSecurity
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
@@ -150,6 +150,26 @@ def platform_access(request):
     return render(request, "monitoring/platform_access.html", {
         "nav": "sites", "rows": rows, "counts": counts, "f": f, "q": q,
         "filters": [(k, label, counts[k]) for k, label in hikconnect.FILTERS],
+    })
+
+
+@operator_required
+def recording_page(request):
+    """Kondisi hardisk NVR dan kamera yang tidak merekam di semua site."""
+    sites = monitored_sites()
+    rows, counts = rekaman.overview(sites, st.get_snapshot(sites))
+    f = request.GET.get("f", "semua")
+    if f not in dict(rekaman.FILTERS):
+        f = "semua"
+    q = request.GET.get("q", "").strip().lower()
+    if f != "semua":
+        rows = [r for r in rows if r["key"] == f]
+    if q:
+        rows = [r for r in rows if q in r["site"].name.lower() or q in r["site"].site_id.lower()
+                or q == str(r["site"].router_number)]
+    return render(request, "monitoring/recording.html", {
+        "nav": "sites", "rows": rows, "f": f, "q": q,
+        "filters": [(k, label, counts[k]) for k, label in rekaman.FILTERS],
     })
 
 
@@ -350,7 +370,12 @@ def _channel_ctx(site):
     past = None if outage else (site.nvr_outages.filter(ended_at__isnull=False,
                                                       started_at__gte=timezone.now() - kamera_terakhir.OUTAGE_SHOW)
                                 .first())
+    rec_row = RecordingStatus.objects.filter(site=site).first()
+    rec = rekaman.summarize(rec_row, rows, alias)
+    rec_on = bool(rec and rec["fresh"] and not outage)
     for r in rows:
+        # None kalau belum pernah dicek atau datanya sudah lama.
+        r.rec = rekaman.channel_view(r) if rec_on and rec["known"] else None
         r.label = alias.get(r.channel) or r.name
         r.alias = alias.get(r.channel, "")
         r.sn_label = channels.camera_short(r.camera_serial)
@@ -370,6 +395,12 @@ def _channel_ctx(site):
         "chan_on": True,
         "chan_poll": poll,
         "nvr_outage": outage,
+        "rec": rec,
+        "rec_on": rec_on,
+        "rec_row": rec_row,
+        "rec_hdds": [{**h, "size": rekaman.size_text(h.get("capacity_mb")), "free": rekaman.size_text(h.get("free_mb")),
+                      "label": dict(RecordingStatus.STATES).get(h.get("state"), "")} for h in rec_row.hdds] if rec_row else [],
+        "hdd_events": site.hdd_events.all()[:5],
         "past_outage": past,
         "login_failed": channels.login_failed(poll),
         "temp_login": nvr_login.active(site),

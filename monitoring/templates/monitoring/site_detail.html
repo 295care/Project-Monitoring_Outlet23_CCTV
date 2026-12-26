@@ -32,6 +32,21 @@
         {% if site.notes %}<dt>Keterangan</dt><dd>{{ site.notes }}</dd>{% endif %}
       </dl>
     </div>
+    {% if rec_row %}
+    <div class="box" id="hardisk">
+      <h2 class="panel-title">Hardisk NVR</h2>
+      <dl class="kv m" style="margin:10px 0 0">
+        <dt>Kondisi</dt><dd>{% if rec_row.hdd_state == "normal" %}<span class="st-on">NORMAL</span>{% elif rec_row.hdd_problem %}<span class="st-hdd">{{ rec.hdd_label|upper }}</span>{% else %}<span class="small muted">Belum bisa dicek: {{ rec.hdd_label }}</span>{% endif %}{% if rec_row.hdd_state == "normal" or rec_row.hdd_problem %} <span class="tiny muted">sejak {{ rec_row.hdd_since|date:"d M H.i" }} WIB</span>{% endif %}{% if not rec_on %} <span class="tiny warn">data lama, NVR sedang tidak terbaca</span>{% endif %}</dd>
+        {% for h in rec_hdds %}<dt>HDD {{ h.id }}</dt><dd>{{ h.size|default:"kapasitas tidak terbaca" }}{% if h.size %} · sisa {{ h.free|default:"0 GB" }}{% endif %}{% if h.state != "normal" %} · <span class="warn">{{ h.label }}</span>{% elif not h.free %} <span class="tiny muted">rekaman terlama ditimpa otomatis, ini wajar</span>{% endif %}</dd>{% endfor %}
+        <dt>Dicek</dt><dd class="small">{{ rec_row.checked_at|date:"d M H.i" }} WIB</dd>
+      </dl>
+      {% if hdd_events %}
+      <h3 class="cap" style="margin:14px 0 4px">Riwayat hardisk bermasalah</h3>
+      <ul class="list small">{% for e in hdd_events %}<li><span>{{ e.get_state_display }}</span><span class="m {% if e.ended_at %}muted{% else %}crit{% endif %}">{{ e.started_at|date:"d M H.i" }} → {% if e.ended_at %}{{ e.ended_at|date:"d M H.i" }}{% else %}sekarang{% endif %}</span></li>{% endfor %}</ul>
+      {% endif %}
+      <p class="tiny" style="margin:8px 0 0"><a href="{% url 'recording_page' %}">Lihat semua site →</a></p>
+    </div>
+    {% endif %}
     {% if user_is_admin and site.channel_check %}
     <div class="box hc-box" id="hik-connect">
       <div class="hc-status">

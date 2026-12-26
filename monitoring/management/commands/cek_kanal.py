@@ -13,6 +13,9 @@ Dijalankan otomatis tiap 5 menit oleh outlet23-kanal.timer. Akun NVR dibaca dari
 Setiap jalan juga menyimpan gambar terakhir tiap kamera yang hidup (paling sering tiap 10 menit),
 yang ditampilkan di kartu kanal saat kamera mati. Lihat monitoring/kamera_terakhir.py.
 
+Setiap jalan juga membaca kondisi hardisk NVR dan status rekam tiap kamera untuk site yang diaktifkan
+(perintah cek_rekaman). Lihat monitoring/rekaman.py.
+
 Setiap jalan juga mengisi otomatis data kamera site yang belum lengkap (NVR baru atau NVR yang
 offline sejak website dibuat) begitu NVR-nya online. Lihat monitoring/autofill.py.
 
@@ -22,7 +25,7 @@ Setelah itu notifikasi Telegram kamera mati/pulih dikirim ke grup tim CMS23 jika
 
 from django.core.management.base import BaseCommand, CommandError
 
-from monitoring import autofill, channels, kamera_terakhir, notify
+from monitoring import autofill, channels, kamera_terakhir, notify, rekaman
 from monitoring.models import Site
 
 
@@ -75,12 +78,23 @@ class Command(BaseCommand):
             return
         if not o["isi_sekarang"]:
             self._check(creds, o["quiet"])
+            self._recording(creds, o["quiet"])
             self._snapshots(creds, o["quiet"])
         for site, fill in autofill.run(creds, force=o["isi_sekarang"]):
             if not o["quiet"] or fill.state == fill.DONE:
                 self.stdout.write(f"Isi otomatis {site}: {fill.get_state_display()}"
                                   + (f" ({fill.last_error})" if fill.last_error else ""))
         self._notify(o["quiet"])
+
+    def _recording(self, creds, quiet):
+        """Kondisi hardisk dan status rekam tiap kamera (hanya site yang diaktifkan dengan cek_rekaman)."""
+        try:
+            n = rekaman.check_all(creds)
+        except Exception as e:  # pelengkap, tidak boleh menggagalkan cek kanal
+            self.stderr.write(f"Status hardisk dan rekaman error: {e}")
+            return
+        if n and not quiet:
+            self.stdout.write(f"Status hardisk dan rekaman dibaca: {n} site")
 
     def _snapshots(self, creds, quiet):
         """Gambar terakhir tiap kamera hidup (tiap ~10 menit), untuk ditampilkan saat kamera mati."""

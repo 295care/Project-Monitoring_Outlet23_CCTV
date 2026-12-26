@@ -608,6 +608,10 @@ class ChannelStatus(models.Model):
     camera_info_at = models.DateTimeField(null=True, blank=True)
     # Serial baru yang baru terbaca sekali; menunggu konfirmasi baca berikutnya.
     pending_serial = models.CharField(max_length=80, blank=True)
+    # Status rekam di NVR (lihat rekaman.py). "" = belum pernah dicek.
+    rec_state = models.CharField(max_length=14, blank=True, default="")
+    rec_mode = models.CharField(max_length=40, blank=True, default="")
+    rec_since = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["site", "channel"]
@@ -783,3 +787,66 @@ class HikConnectEvent(models.Model):
     class Meta:
         ordering = ["-started_at"]
         indexes = [models.Index(fields=["site", "-started_at"])]
+
+
+class RecordingStatus(models.Model):
+    """Kondisi hardisk NVR dan kapan status rekam tiap kanal terakhir dicek (baca-saja, lihat rekaman.py)."""
+
+    NORMAL, MISSING, ERROR, UNFORMATTED, READONLY = "normal", "missing", "error", "unformatted", "readonly"
+    NO_ACCESS, UNSUPPORTED, UNKNOWN = "no_access", "unsupported", "unknown"
+    STATES = [
+        (NORMAL, "Normal"),
+        (MISSING, "Tidak terbaca"),
+        (ERROR, "Rusak (error)"),
+        (UNFORMATTED, "Belum diformat"),
+        (READONLY, "Hanya bisa dibaca"),
+        (NO_ACCESS, "Akun monitor belum punya izin di NVR ini"),
+        (UNSUPPORTED, "Tidak didukung NVR"),
+        (UNKNOWN, "Jawaban NVR tidak dikenali"),
+    ]
+    PROBLEMS = (MISSING, ERROR, UNFORMATTED, READONLY)
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="recording")
+    hdd_state = models.CharField(max_length=12, choices=STATES)
+    hdd_since = models.DateTimeField(help_text="Sejak kapan kondisi hardisk ini berlaku.")
+    # Masalah yang baru terbaca sekali; menunggu konfirmasi baca berikutnya.
+    pending_state = models.CharField(max_length=12, blank=True, default="")
+    # [{"id", "status", "state", "capacity_mb", "free_mb"}]
+    hdds = models.JSONField(default=list, blank=True)
+    checked_at = models.DateTimeField()
+    rec_checked_at = models.DateTimeField(null=True, blank=True)
+    # Akun monitor ditolak di alamat ini: jangan dicoba lagi sebelum waktu ini.
+    next_try_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.site} · hardisk {self.get_hdd_state_display()}"
+
+    @property
+    def hdd_problem(self):
+        return self.hdd_state in self.PROBLEMS
+
+
+class HddEvent(models.Model):
+    """Riwayat hardisk NVR bermasalah."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="hdd_events")
+    state = models.CharField(max_length=12, choices=RecordingStatus.STATES)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    def duration(self, now=None):
+        return (self.ended_at or now or timezone.now()) - self.started_at
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [models.Index(fields=["site", "-started_at"])]
+
+
+class FeatureScope(models.Model):
+    """Site mana yang memakai fitur yang diaktifkan bertahap: "semua" atau nomor router dipisah koma."""
+
+    name = models.CharField(max_length=30, unique=True)
+    routers = models.TextField(blank=True, default="")
+
+    def __str__(self):
+        return f"{self.name}: {self.routers or '-'}"

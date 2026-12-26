@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Cek hardisk dan status rekam kamera dari server (baca-saja, tidak mengubah NVR).
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12                 # uji satu NVR, hanya ditampilkan
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --mentah        # sekalian jawaban asli NVR
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan 12      # tampilkan router 12 di website
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan semua   # semua site
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo bash $0 $*"; exit 1; }
+cd /srv/outlet23
+exec runuser -u outlet23 -- /bin/sh -c '
+    set -a; . /etc/outlet23/outlet23.env; . /etc/outlet23/nvr-monitor.env; set +a
+    exec /srv/outlet23/.venv/bin/python /srv/outlet23/manage.py cek_rekaman "$@"
+' outlet23-rekaman "$@"

@@ -19,6 +19,7 @@
   var RANK = { offline: 0, needs_check: 1, known: 2, unknown: 3, online: 4, not_installed: 5, inactive: 6 };
   var TITLES = { offline: "Outlet offline", known: "Offline diketahui", online: "Outlet online", unknown: "Belum terverifikasi",
     cam: "Kamera bermasalah: NVR online, ada kamera mati",
+    rec: "Rekaman bermasalah: hardisk atau kamera yang tidak merekam",
     needs_check: "Perlu dicek: belum pernah online", not_installed: "Belum terpasang", all: "Semua site" };
 
   function matches(s, q) {
@@ -32,7 +33,11 @@
   }
 
   // Kamera bermasalah tetap Online, tetapi diurutkan sebelum Online biasa.
-  function rank(s) { return s.cam_issue ? 3.5 : RANK[s.status]; }
+  function recIssue(s) { return !!(s.rec && s.rec.problem); }
+  function rank(s) {
+    if (recIssue(s) && s.rec.hdd_bad) return 3.4;
+    return s.cam_issue ? 3.5 : recIssue(s) ? 3.6 : RANK[s.status];
+  }
 
   function defaultOrder(a, b) {
     var r = rank(a) - rank(b);
@@ -97,6 +102,11 @@
     var badge;
     if (s.status === "offline") badge = el("span", { cls: "st-off", text: "OFFLINE" });
     else if (s.status === "known") badge = el("span", { cls: "st-known", text: "OFFLINE · DIKETAHUI" });
+    else if (s.status === "online" && recIssue(s) && (s.rec.hdd_bad || !s.cam_issue)) {
+      badge = s.rec.hdd_bad ? el("span", { cls: "st-hdd", text: "HARDISK BERMASALAH", title: "NVR online · hardisk " + s.rec.hdd_title.toLowerCase() })
+        : el("span", { cls: "st-cam", text: "ADA YANG TIDAK MEREKAM", title: "NVR online · " + s.rec.reasons.join(" · ") });
+      return el("td", null, [badge, el("div", { cls: "tiny " + (s.cam_issue ? "warn" : "muted"), style: "margin-top:3px", text: s.cam_issue ? s.cam_issue.text : "NVR tetap online" })]);
+    }
     else if (s.status === "online" && s.cam_issue) {
       badge = el("span", { cls: "st-cam", text: "KAMERA BERMASALAH", title: "NVR online · " + s.cam_issue.text + ": " + s.cam_issue.channels });
       return el("td", null, [badge, el("div", { cls: "tiny warn", style: "margin-top:3px", text: s.cam_issue.text })]);
@@ -226,8 +236,19 @@
     return el("div", null, [badge, el("div", { cls: "tiny muted", text: s.fill.label, title: s.fill.text })]);
   }
 
+  // Hardisk dan jumlah kamera yang merekam; penyebabnya hanya ditulis kalau ada masalah.
+  function recInfo(r) {
+    var kids = [el("span", { cls: r.hdd_ok ? "g" : r.hdd_bad ? "r" : "muted", text: r.hdd, title: r.hdd_title })];
+    if (r.known) kids.push(el("span", { cls: r.ok === r.total ? "g" : r.ok === 0 ? "r" : "a", text: r.ok + "/" + r.total + " merekam" }));
+    if (r.known < r.total) kids.push(el("span", { cls: "tiny muted", text: (r.known ? (r.total - r.known) + " kamera" : "rekaman") + " belum bisa dicek" }));
+    if (r.problem && r.reasons.length) kids.push(el("span", { cls: "tiny muted", text: r.reasons.join(" · ") }));
+    if (r.problem && r.since_label) kids.push(el("span", { cls: "tiny muted", text: "sejak " + r.since_label }));
+    return el("div", { cls: "rk" }, kids);
+  }
+
   function camCell(s) {
     var td = camCellBase(s);
+    if (s.rec) td.appendChild(recInfo(s.rec));
     if (s.fill) td.appendChild(fillBadge(s));
     return td;
   }
@@ -295,6 +316,13 @@
     setNum("n-unknown", c.unknown);
     setNum("n-cam", c.cam || 0);
     $("card-cam").classList.toggle("hot", (c.cam || 0) > 0);
+    setNum("n-rec", c.rec || 0);
+    $("card-rec").classList.toggle("hot", (c.rec || 0) > 0);
+    var recParts = [];
+    if (c.rec_hdd) recParts.push("Hardisk: " + c.rec_hdd + " site");
+    if (c.rec_cam) recParts.push("Kamera: " + c.rec_cam + " site");
+    $("rec-note").textContent = recParts.join(" · ");
+    $("rec-note").hidden = !recParts.length;
     setNum("n-not_installed", c.not_installed || 0);
     // Penjelasan kartu hanya di tooltip (arahkan kursor), supaya kartu ringkas.
     $("card-not_installed").title = (c.needs_check ? c.needs_check + " site lain perlu dicek · " : "") + "Belum pernah online sejak dipantau, tidak dihitung gangguan";
@@ -312,20 +340,20 @@
     if (state.filter === null) state.filter = c.offline > 0 ? "offline" : "all";
     fillReasonFilter();
     $("rf-check").textContent = "Perlu dicek data (" + (c.check || 0) + ")";
-    ["offline", "known", "online", "cam", "unknown", "not_installed"].forEach(function (f) {
+    ["offline", "known", "online", "cam", "rec", "unknown", "not_installed"].forEach(function (f) {
       $("card-" + f).setAttribute("aria-pressed", String(state.filter === f));
     });
 
     var q = state.q.trim().toLowerCase();
     var scope = data.sites.filter(function (s) { return matches(s, q); });
     var match = scope.filter(function (s) {
-      var inTab = state.filter === "all" || state.rf === "check" || s.status === state.filter || (state.filter === "cam" && !!s.cam_issue);
+      var inTab = state.filter === "all" || state.rf === "check" || s.status === state.filter || (state.filter === "cam" && !!s.cam_issue) || (state.filter === "rec" && recIssue(s));
       return inTab && rfMatch(s);
     }).sort(sorter());
 
     $("tbl-name").textContent = state.rf === "check" ? "Perlu dicek data" : TITLES[state.filter];
     $("result-text").textContent = match.length + " site" + (q ? " cocok dengan “" + state.q.trim() + "”" : "");
-    var tabCounts = { offline: c.offline, known: c.known, online: c.online, cam: c.cam || 0, unknown: c.unknown,
+    var tabCounts = { offline: c.offline, known: c.known, online: c.online, cam: c.cam || 0, rec: c.rec || 0, unknown: c.unknown,
       needs_check: c.needs_check || 0, not_installed: c.not_installed || 0, all: data.sites.length };
     document.querySelectorAll("[data-count]").forEach(function (b) { b.textContent = tabCounts[b.getAttribute("data-count")]; });
     document.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-pressed", String(state.filter === b.getAttribute("data-tab"))); });
@@ -345,7 +373,7 @@
     tiles.replaceChildren.apply(tiles, scope.slice().sort(function (a, b) { return a.router - b.router; }).map(function (s) {
       // Ubin bisa diklik: Operator/Admin ke detail site, Viewer ke halaman kamera hanya-lihat.
       var href = siteUrl(s) || camUrl(s);
-      return el(href ? "a" : "div", { cls: "tile " + s.status + (s.cam_issue ? " cam" : "") + (changed(s) ? " chg" : ""), href: href, title: s.name + " · router " + s.router + " · " + (s.cam_issue ? "Kamera bermasalah: " + s.cam_issue.text : (s.note ? s.note.reason : s.reason)) + (href ? " · klik untuk buka detail" : "") }, [
+      return el(href ? "a" : "div", { cls: "tile " + s.status + (s.cam_issue || recIssue(s) ? " cam" : "") + (changed(s) ? " chg" : ""), href: href, title: s.name + " · router " + s.router + " · " + (s.cam_issue ? "Kamera bermasalah: " + s.cam_issue.text : recIssue(s) ? "Rekaman bermasalah: " + s.rec.hdd + (s.rec.known ? ", " + s.rec.ok + "/" + s.rec.total + " merekam" : "") : (s.note ? s.note.reason : s.reason)) + (href ? " · klik untuk buka detail" : "") }, [
         el("b", { cls: "m", text: String(s.router) }), el("span", { text: s.name })
       ]);
     }));

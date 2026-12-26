@@ -292,6 +292,7 @@ Satu site juga bisa dibaca dari website: *Detail hardisk → Baca ulang sekarang
   sektor menunggu dialihkan dan gagal dibaca (15-50 masing-masing), suhu mulai 55°C (5-10), dan umur di atas
   3 tahun (10-20). Dinilai NVR punya sektor rusak: paling tinggi 69%. Dinilai gagal, error, atau tes
   terakhir gagal: paling tinggi 20%. Tanpa data yang cukup tampil "—".
+- Di bawah 50% ikut dihitung **Rekaman bermasalah** di dashboard.
 - Di bawah 70% masuk kategori **Hardisk mulai rusak**, di bawah 30% tertulis **Segera ganti**.
 - **Tes hardisk** (singkat atau lengkap) hanya untuk Admin dan memakai akun admin NVR. Password dipakai sekali,
   tidak disimpan, dan login dicoba satu kali. Tes tidak menghapus rekaman.

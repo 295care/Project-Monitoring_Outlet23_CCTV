@@ -13,6 +13,7 @@ from django.utils import timezone
 from monitoring import channels, nvr_admin, rekaman, smart
 from monitoring.models import AuditLog, HddSample, HddSmart, HddTest, Site
 from monitoring.roles import ADMIN, OPERATOR
+from monitoring.services import dashboard_payload
 from monitoring.tests.test_rekaman import storage
 
 
@@ -154,6 +155,21 @@ class SiteTests(TestCase):
         rekaman.save(self.site, rekaman.ReadResult(state="normal", channels={1: ("no_schedule", "")}), self.now)
         _, counts = rekaman.overview([self.site], None)
         self.assertEqual((counts["mulai"], counts["kamera"], counts["normal"]), (1, 1, 0))
+
+    def test_dashboard_shows_disk_below_half(self):
+        for kw, problem in (({"sectors": 391}, False), ({"sectors": 391, "pending": 1}, False), ({"sectors": 1000}, True),
+                            ({"all_eval": "fault"}, True)):
+            self.save(**kw)
+            d = dashboard_payload()
+            rec = d["sites"][0]["rec"]
+            self.assertEqual((rec["problem"], d["counts"]["rec"], d["counts"]["rec_hdd"]), (problem, int(problem), int(problem)), kw)
+        self.assertEqual((rec["hdd"], rec["hdd_weak"]["bad"]), ("HDD kesehatan 20%", True))
+
+    def test_list_names_dead_camera(self):
+        channels.save_result(self.site, channels.PollResult(ok=True, channels=[channels.Channel(1, False, name="Kasir")]), now=self.now)
+        channels.ChannelStatus.objects.update(online=False, rec_state="cam_down")
+        rows, counts = rekaman.overview([self.site], None)
+        self.assertEqual((rows[0]["s"]["reasons"], counts["kamera"]), (["CH1 Kasir: kamera mati"], 0))
 
     def test_detail_page(self):
         url = reverse("site_hdd", args=[self.site.pk])

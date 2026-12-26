@@ -5,7 +5,7 @@ from collections import Counter
 from django.conf import settings
 from django.utils import timezone
 
-from . import autofill, channels, install, quality, rekaman
+from . import autofill, channels, install, quality, rekaman, smart
 from . import status as st
 from .models import AuditLog, CameraFill, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 
@@ -143,6 +143,7 @@ def dashboard_payload(now=None, user=None):
     fills = {f.site_id: f for f in CameraFill.objects.filter(site_id__in=incomplete)}
 
     recs = rekaman.summaries(sites, now)
+    disks = smart.summaries(sites, {pk: r["hdd_state"] for pk, r in recs.items()}, now)
 
     rows = []
     counts = Counter()
@@ -155,11 +156,11 @@ def dashboard_payload(now=None, user=None):
         cam_issue = channels.camera_issue(chan)
         if cam_issue:
             counts["cam"] += 1
-        # Rekaman bermasalah: NVR online, tetapi hardisk bermasalah atau ada kamera yang tidak merekam.
-        rec = rekaman.dashboard_dict(recs.get(site.pk)) if status == st.ONLINE else None
+        # Rekaman bermasalah: NVR online, tetapi hardisk bermasalah atau hampir rusak, atau ada kamera yang tidak merekam.
+        rec = rekaman.dashboard_dict(recs.get(site.pk), disks.get(site.pk)) if status == st.ONLINE else None
         if rec and rec["problem"]:
             counts["rec"] += 1
-            counts["rec_hdd" if rec["hdd_bad"] else "rec_cam"] += 1
+            counts["rec_hdd" if rec["hdd_bad"] or rec["hdd_weak"] else "rec_cam"] += 1
         rows.append({
             "pk": site.pk,
             "site_id": site.site_id,

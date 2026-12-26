@@ -13,7 +13,7 @@
       <h2 class="panel-title">Kondisi HDD{% if row.hdd_id %} {{ row.hdd_id }}{% endif %}</h2>
       {% if rec.hdd_problem %}<div class="recsum hdd">Hardisk <b>{{ rec.get_hdd_state_display|lower }}</b> sejak {{ rec.hdd_since|date:"d M H.i" }} WIB.{% if has_data %} Data di bawah adalah yang terakhir terbaca.{% endif %}</div>{% endif %}
       {% if row and row.state != "ok" %}<div class="recsum">{{ row.get_state_display }} (dicoba {{ row.tried_at|date:"d M H.i" }} WIB).</div>{% endif %}
-      {% if stale %}<div class="recsum">Data ini sudah lama, terakhir dibaca {{ row.read_at|date:"d M H.i" }} WIB.</div>{% endif %}
+      {% if stale %}<div class="recsum">Data ini sudah lama, terakhir dibaca {{ row.read_at|date:"d M Y H.i" }} WIB. Baca ulang supaya sesuai kondisi sekarang.</div>{% endif %}
       {% if has_data %}
       <div class="hl {{ health.level }}">
         <div><small class="cap">Kesehatan</small><div class="n m">{% if health %}{{ health.percent }}%{% else %}—{% endif %}</div></div>
@@ -35,10 +35,10 @@
       <dl class="kv m" style="margin:14px 0 0">
         <dt>Penilaian hardisk</dt><dd>{% if row.self_eval == "ok" %}<span class="st-on">LULUS</span>{% elif row.self_eval == "error" %}<span class="st-hdd">GAGAL</span>{% else %}<span class="small muted">{{ row.self_eval|default:"tidak ada" }}</span>{% endif %}</dd>
         <dt>Penilaian NVR</dt><dd>{% if row.all_eval == "functional" %}<span class="st-on">BERFUNGSI</span>{% elif row.all_eval == "badsectors" %}<span class="st-cam">ADA SEKTOR RUSAK</span>{% elif row.all_eval == "fault" %}<span class="st-hdd">RUSAK</span>{% else %}<span class="small muted">{{ row.all_eval|default:"tidak ada" }}</span>{% endif %}</dd>
-        <dt>Dicek</dt><dd class="small">{{ row.read_at|date:"d M H.i" }} WIB{% if enabled %}, dibaca otomatis tiap 6 jam{% endif %}</dd>
+        <dt>Dibaca</dt><dd class="small">{{ row.read_at|date:"d M Y H.i" }} WIB</dd>
       </dl>
       {% elif not row %}
-      <p class="small muted" style="margin:10px 0 0">{% if not can_read %}Hardisk tidak terbaca di NVR, jadi detailnya belum ada.{% elif enabled %}Belum dibaca. Data pertama tampil sekitar 5 menit setelah NVR online.{% else %}Pembacaan otomatis belum diaktifkan untuk site ini. Tekan "Baca ulang sekarang" untuk membacanya sekali.{% endif %}</p>
+      <p class="small muted" style="margin:10px 0 0">{% if not can_read %}Hardisk tidak terbaca di NVR, jadi detailnya belum ada.{% else %}Detail hardisk belum pernah dibaca. {% if user_is_admin %}Klik "Baca sekarang" dan isi password admin NVR.{% else %}Minta Admin untuk membacanya.{% endif %}{% endif %}</p>
       {% endif %}
     </div>
     {% if attributes %}
@@ -62,17 +62,18 @@
     <div class="box">
       <h2 class="panel-title">Tes hardisk</h2>
       {% if running %}<p class="small" style="margin:8px 0 0"><b class="warn">{{ running.get_kind_display }} sedang berjalan{% if running.percent is not None %} · {{ running.percent }}%{% endif %}</b></p>
-      <p class="tiny muted" style="margin:2px 0 0">Mulai {{ running.started_at|date:"d M H.i" }} WIB · hasil diperbarui tiap 5 menit</p>
+      <p class="tiny muted" style="margin:2px 0 0">Mulai {{ running.started_at|date:"d M H.i" }} WIB</p>
+      <p class="tiny muted" style="margin:2px 0 0">Klik "Baca ulang sekarang" untuk melihat hasilnya.</p>
       {% elif last_test %}<p class="small" style="margin:8px 0 0">Hasil tes terakhir: <b class="{% if last_test.status == 'passed' %}ok-text{% elif last_test.status == 'failed' %}crit{% else %}warn{% endif %}">{{ last_test.get_status_display }}</b></p>
       <p class="tiny muted" style="margin:2px 0 0">{{ last_test.get_kind_display }} · {{ last_test.finished_at|date:"d M H.i" }} WIB</p>
       {% else %}<p class="small muted" style="margin:8px 0 0">Belum pernah dites dari website.</p>{% endif %}
-      {% if can_read %}
+      {% if can_read and user_is_admin %}
       <div class="actions">
-        {% if user_is_admin and not running %}<button type="button" class="btn primary" data-dialog="tes-hardisk">Mulai tes hardisk</button>{% endif %}
-        <form method="post" action="{% url 'site_hdd_refresh' site.pk %}">{% csrf_token %}<button class="btn" type="submit">Baca ulang sekarang</button></form>
+        <button type="button" class="btn primary" data-dialog="tes-hardisk">Mulai tes hardisk</button>
+        <button type="button" class="btn" data-dialog="baca-hardisk">{% if has_data %}Baca ulang sekarang{% else %}Baca sekarang{% endif %}</button>
       </div>
       {% endif %}
-      {% if not user_is_admin %}<p class="tiny muted" style="margin:10px 0 0">Tes hardisk hanya untuk Admin.</p>{% endif %}
+      {% if not user_is_admin %}<p class="tiny muted" style="margin:10px 0 0">Tes dan baca ulang hanya untuk Admin.</p>{% endif %}
     </div>
     {% if tests %}
     <div class="box">
@@ -82,7 +83,27 @@
     {% endif %}
   </aside>
 </div>
-{% if user_is_admin and can_read and not running %}
+{% if user_is_admin and can_read %}
+<dialog class="modal" id="baca-hardisk" aria-labelledby="baca-hardisk-title">
+  <form method="post" action="{% url 'site_hdd_refresh' site.pk %}" class="f" autocomplete="off">
+    {% csrf_token %}
+    <div class="mh">
+      <h2 id="baca-hardisk-title" class="mt">Baca detail hardisk</h2>
+      <p class="small muted" style="margin:4px 0 0">{{ site.name }} · R{{ site.router_number }}</p>
+      <button type="button" class="mx" data-close aria-label="Tutup">×</button>
+    </div>
+    <div class="mb">
+      <p class="help" style="margin:0">NVR hanya memberi detail hardisk ke akun admin. Pembacaan ini tidak mengubah NVR.</p>
+      <label>Username NVR <input name="username" value="admin" maxlength="32" autocomplete="off" required></label>
+      <label>Password NVR <input name="password" type="password" autocomplete="new-password" required></label>
+      <p class="help" style="margin:0">Password dipakai sekali dan tidak disimpan. Login dicoba satu kali saja supaya NVR tidak mengunci IP server.</p>
+    </div>
+    <div class="mf">
+      <button type="button" class="btn" data-close>Batal</button>
+      <button class="btn primary" type="submit">Baca</button>
+    </div>
+  </form>
+</dialog>
 <dialog class="modal" id="tes-hardisk" aria-labelledby="tes-hardisk-title">
   <form method="post" action="{% url 'site_hdd_test' site.pk %}" class="f" autocomplete="off">
     {% csrf_token %}

@@ -1,12 +1,12 @@
 """
 Detail hardisk NVR (S.M.A.R.T.), perkiraan persentase kesehatan, dan tes hardisk.
 
-Dijalankan cek_kanal untuk site yang diaktifkan (cek_rekaman --smart --aktifkan):
-  GET /ISAPI/ContentMgmt/Storage/hdd/<id>/SMARTTest/status  -> data S.M.A.R.T. (tiap 6 jam, atau tiap
-      5 menit selama tes berjalan). Baca-saja, memakai akun monitor.
-Hanya lewat tombol "Mulai tes hardisk" (Admin, password admin NVR diketik tiap kali, tidak disimpan):
-  PUT /ISAPI/ContentMgmt/Storage/hdd/<id>/SMARTTest/start   -> tes singkat atau lengkap. Tes hanya
-      membaca hardisk; rekaman tidak dihapus dan hardisk tidak diformat.
+NVR hanya memberi data ini ke akun yang boleh mengubah pengaturan (akun monitor dijawab "lowPrivilege"), jadi
+semuanya memakai akun admin NVR. Password diketik tiap kali, hanya dipakai di memori, tidak disimpan:
+  GET /ISAPI/ContentMgmt/Storage/hdd/<id>/SMARTTest/status  -> data S.M.A.R.T. (baca-saja). Semua site sekaligus
+      lewat perintah cek_rekaman --smart, atau satu site lewat tombol "Baca ulang sekarang" (Admin).
+  PUT /ISAPI/ContentMgmt/Storage/hdd/<id>/SMARTTest/start   -> tes singkat atau lengkap, tombol "Mulai tes
+      hardisk" (Admin). Tes hanya membaca hardisk; rekaman tidak dihapus dan hardisk tidak diformat.
 
 NVR tidak memberi angka persentase. Persentase di sini perkiraan CMS (lihat health()), bukan angka
 resmi pabrik hardisk. Data yang tidak terbaca tampil "-", tidak pernah dianggap sehat.
@@ -14,7 +14,6 @@ resmi pabrik hardisk. Data yang tidak terbaca tampil "-", tidak pernah dianggap 
 
 import urllib.error
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -26,13 +25,9 @@ from .models import HddSample, HddSmart, HddTest, RecordingStatus
 
 S = HddSmart
 R = RecordingStatus
-FEATURE = "smart"
-READ_EVERY = timedelta(hours=6)
-RETRY = {S.FAILED: timedelta(minutes=30), S.NO_ACCESS: timedelta(hours=24), S.UNSUPPORTED: timedelta(hours=24),
-         S.UNKNOWN: timedelta(hours=6)}
-FRESH_FOR = timedelta(hours=24)
-MANUAL_GAP = timedelta(minutes=1)            # jeda tombol "Baca ulang sekarang"
-MANUAL_GAP_REJECTED = timedelta(minutes=10)  # akun ditolak: jangan sampai NVR mengunci IP server
+OLD_AFTER = timedelta(days=14)    # lebih lama dari ini diberi tanda supaya dibaca ulang
+SHOW_FOR = timedelta(days=60)     # lebih lama dari ini tidak ditampilkan lagi di daftar
+TREND = timedelta(days=30)
 KEEP_SAMPLES = timedelta(days=90)
 
 # Sesudah tes dimulai, NVR bisa sebentar masih melaporkan hasil tes sebelumnya.
@@ -138,11 +133,17 @@ def parse_status(xml_text):
     }
 
 
-def read_with(opener, base, hdd_id):
+def read(opener, base, hdd_id):
+    """Baca S.M.A.R.T. satu hardisk dengan akun admin. Login ditolak -> nvr_admin.AdminRejected. Aman di thread."""
     try:
-        raw = rekaman._fetch(opener, base, status_path(hdd_id))
-    except rekaman.ReadError as e:
-        return SmartResult(e.state or S.FAILED, hdd_id)
+        raw = nvr_admin._request(opener, base + status_path(hdd_id))
+    except nvr_admin.NvrError as e:
+        code = str(e)[5:8]
+        state = {"403": S.NO_ACCESS, "400": S.UNSUPPORTED, "404": S.UNSUPPORTED, "405": S.UNSUPPORTED,
+                 "501": S.UNSUPPORTED}.get(code, S.UNKNOWN)
+        return SmartResult(state, hdd_id, raw=str(e))
+    except (urllib.error.URLError, OSError):
+        return SmartResult(S.FAILED, hdd_id)
     try:
         data = parse_status(raw)
     except (ET.ParseError, ValueError):
@@ -150,10 +151,9 @@ def read_with(opener, base, hdd_id):
     return SmartResult(S.OK if data["attributes"] else S.UNKNOWN, hdd_id, data, raw)
 
 
-def read(address, creds, hdd_id):
-    """Baca S.M.A.R.T. satu hardisk. Aman di thread (tanpa database)."""
+def read_site(address, creds, hdd_id):
     base = f"http://{address}"
-    return read_with(channels._opener(base, creds), base, hdd_id)
+    return read(channels._opener(base, creds), base, hdd_id)
 
 
 # --- Persentase kesehatan -----------------------------------------------------------------
@@ -236,7 +236,6 @@ def save(site, res, now=None):
     with transaction.atomic():
         row = S.objects.filter(site=site).first() or S(site=site)
         row.state, row.tried_at = res.state, now
-        row.next_try_at = now + RETRY.get(res.state, READ_EVERY)
         if res.state == S.OK:
             old_days, new_days = row.power_on_days, res.data["power_on_days"]
             if old_days is not None and new_days is not None and new_days < old_days - 1:
@@ -273,20 +272,7 @@ def running_test(site):
     return HddTest.objects.filter(site=site, status=HddTest.RUNNING).first()
 
 
-# --- Aktif bertahap dan pengecekan otomatis ---------------------------------------------------
-
-def scope():
-    return rekaman.scope(FEATURE)
-
-
-def set_scope(value):
-    rekaman.set_scope(value, FEATURE)
-
-
-def enabled(site):
-    wanted = scope()
-    return wanted == rekaman.ALL or site.router_number in wanted
-
+# --- Dipakai tombol di halaman detail dan perintah cek_rekaman --smart ---------------------------
 
 def hdd_id(site):
     """Nomor hardisk di NVR (semua NVR memakai satu hardisk), "" kalau tidak ada yang terbaca."""
@@ -295,62 +281,38 @@ def hdd_id(site):
     return next((i for i in ids if i.isdigit()), "")
 
 
-def check_all(creds, reader=read, now=None, workers=8):
-    """Baca site yang aktif, NVR-nya baru saja terbaca, dan sudah waktunya. Mengembalikan jumlah yang berhasil."""
+def _login(site, now):
+    """(nomor hardisk, "") kalau boleh mencoba login admin, selain itu ("", alasan)."""
     from . import nvr_login
 
-    now = now or timezone.now()
-    wanted = scope()
-    # Site yang sedang dites tetap dibaca walaupun pembacaan rutinnya belum diaktifkan.
-    running = set(HddTest.objects.filter(status=HddTest.RUNNING).values_list("site_id", flat=True))
-    if not wanted and not running:
-        return 0
-    jobs = []
-    for site in channels.pilot_sites().select_related("channel_poll", "smart"):
-        if wanted != rekaman.ALL and site.router_number not in wanted and site.pk not in running:
-            continue
-        poll = getattr(site, "channel_poll", None)
-        if not poll or not poll.ok or now - poll.checked_at > channels.FRESH_FOR:
-            if site.pk in running:
-                _settle_test(site, None, now)
-            continue
-        row = getattr(site, "smart", None)
-        testing = site.pk in running and (row is None or row.state == S.OK)
-        # Jeda 1 menit: timer 5 menit tidak selalu tepat.
-        if row and row.next_try_at > now + timedelta(minutes=1) and not testing:
-            if site.pk in running:
-                _settle_test(site, None, now)
-            continue
-        disk = hdd_id(site)
-        if disk:
-            jobs.append((site, nvr_login.creds_for(site, creds), disk))
-    if not jobs:
-        return 0
-    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(jobs)))) as ex:
-        results = list(ex.map(lambda j: reader(j[0].probe_target, j[1], j[2]), jobs))
-    return sum(1 for (site, *_), res in zip(jobs, results) if save(site, res, now).state == S.OK)
-
-
-# --- Tombol di halaman detail --------------------------------------------------------------------
-
-def refresh(site, creds, reader=read, now=None):
-    """"Baca ulang sekarang" dengan akun monitor. Mengembalikan (berhasil, pesan)."""
-    from . import nvr_login
-
-    now = now or timezone.now()
     disk = hdd_id(site)
     if not disk:
-        return False, "Hardisk tidak terbaca di NVR, jadi datanya tidak bisa diambil."
-    if not creds:
-        return False, "Akun monitor NVR belum diatur di server."
-    row = S.objects.filter(site=site).first()
-    gap = MANUAL_GAP_REJECTED if row and row.state == S.NO_ACCESS else MANUAL_GAP
-    if row and now - row.tried_at < gap:
-        return False, f"Baru saja dibaca. Coba lagi {int(gap.total_seconds() // 60)} menit setelah pembacaan terakhir."
-    row = save(site, reader(site.probe_target, nvr_login.creds_for(site, creds), disk), now)
-    if row.state == S.OK:
-        return True, "Data hardisk dibaca ulang."
-    return False, f"{row.get_state_display()}."
+        return "", "Hardisk tidak terbaca di NVR."
+    if nvr_login.recent_rejects(site, now) >= nvr_login.MAX_REJECTS:
+        return "", (f"Login ke NVR ini sudah {nvr_login.MAX_REJECTS} kali ditolak dalam 30 menit terakhir. "
+                    "Tunggu dulu supaya NVR tidak mengunci IP server.")
+    return disk, ""
+
+
+def _rejected(site, user, username, what):
+    from .hikconnect import _rejected_audit
+
+    _rejected_audit(site, user, username, what)
+    return False, f"Username atau password {username} ditolak NVR. Periksa lagi (login dicoba satu kali saja)."
+
+
+def refresh(site, user, username, password, now=None):
+    """"Baca ulang sekarang" dengan akun admin NVR. Mengembalikan (berhasil, pesan)."""
+    now = now or timezone.now()
+    disk, why = _login(site, now)
+    if why:
+        return False, why
+    try:
+        res = read_site(site.probe_target, (username, password), disk)
+    except nvr_admin.AdminRejected:
+        return _rejected(site, user, username, "Baca detail hardisk")
+    row = save(site, res, now)
+    return (True, "Data hardisk dibaca ulang.") if row.state == S.OK else (False, f"{row.get_state_display()}.")
 
 
 def _start_xml(kind):
@@ -361,26 +323,24 @@ def _start_xml(kind):
 
 def start_test(site, user, username, password, kind, now=None):
     """Mulai tes hardisk dengan akun admin NVR. Login dicoba satu kali. Mengembalikan (berhasil, pesan)."""
-    from . import nvr_login
-    from .hikconnect import _rejected_audit
     from .services import record_audit
 
     now = now or timezone.now()
-    disk = hdd_id(site)
-    if not disk:
-        return False, "Hardisk tidak terbaca di NVR, jadi tidak bisa dites."
-    if running_test(site):
-        return False, "Tes hardisk masih berjalan. Tunggu sampai selesai."
-    if nvr_login.recent_rejects(site, now) >= nvr_login.MAX_REJECTS:
-        return False, (f"Login ke NVR ini sudah {nvr_login.MAX_REJECTS} kali ditolak dalam 30 menit terakhir. "
-                       "Tunggu dulu supaya NVR tidak mengunci IP server.")
+    disk, why = _login(site, now)
+    if why:
+        return False, why
     base = f"http://{site.probe_target}"
     opener = channels._opener(base, (username, password))
     try:
+        # Baca dulu: hasil tes sebelumnya ikut tercatat, dan tes yang masih berjalan tidak diganggu.
+        before = read(opener, base, disk)
+        if before.state == S.OK:
+            save(site, before, now)
+            if before.data["test_state"] == "progress":
+                return False, "Tes hardisk masih berjalan di NVR. Tunggu sampai selesai."
         answer = nvr_admin._request(opener, base + start_path(disk), "PUT", _start_xml(kind))
     except nvr_admin.AdminRejected:
-        _rejected_audit(site, user, username, "Tes hardisk")
-        return False, f"Username atau password {username} ditolak NVR. Periksa lagi (login dicoba satu kali saja)."
+        return _rejected(site, user, username, "Tes hardisk")
     except nvr_admin.NvrError as e:
         return False, _refused(str(e), username)
     except (urllib.error.URLError, OSError) as e:
@@ -388,13 +348,10 @@ def start_test(site, user, username, password, kind, now=None):
     code = nvr_status_code(answer)
     if code not in ("", "0", "1"):
         return False, _refused(nvr_admin._status_text(answer) or f"kode {code}", username)
+    HddTest.objects.filter(site=site, status=HddTest.RUNNING).update(status=HddTest.UNREAD, finished_at=now)
     test = HddTest.objects.create(site=site, user=user, kind=kind, started_at=now)
     record_audit(user, "hdd_test", site, f"{test.get_kind_display()} hardisk {site} dimulai ({username})", {"kind": kind})
-    # Sekalian baca datanya dengan akun yang sama; gagal di sini tidak membatalkan tes.
-    res = read_with(opener, base, disk)
-    if res.state == S.OK:
-        save(site, res, now)
-    return True, f"{test.get_kind_display()} dimulai. Hasilnya diperbarui otomatis tiap 5 menit."
+    return True, f"{test.get_kind_display()} dimulai. Setelah selesai, klik \"Baca ulang sekarang\" untuk melihat hasilnya."
 
 
 def nvr_status_code(xml_text):
@@ -418,11 +375,11 @@ def _refused(text, username):
 # --- Tampilan ------------------------------------------------------------------------------------
 
 def sector_growth(site, row):
-    """Kenaikan sektor rusak dalam 7 hari terakhir, None kalau belum ada pembanding."""
+    """Kenaikan sektor rusak dalam 30 hari terakhir, None kalau belum ada pembanding."""
     if row is None or row.read_at is None:
         return None
     day = timezone.localdate(row.read_at)
-    first = HddSample.objects.filter(site=site, day__gte=day - timedelta(days=7), day__lt=day).order_by("day").first()
+    first = HddSample.objects.filter(site=site, day__gte=day - TREND, day__lt=day).order_by("day").first()
     now = count(row.attributes, REALLOCATED)
     if first is None or now is None:
         return None
@@ -449,10 +406,11 @@ def attribute_rows(row):
 
 
 def summaries(sites, states, now=None):
-    """{site.pk: {"health", "temperature", "sectors"}} untuk daftar. states: {site.pk: kondisi hardisk}."""
+    """{site.pk: {"health", "temperature", "sectors", "read_at", "old"}} untuk daftar. states: {site.pk: kondisi hardisk}."""
     now = now or timezone.now()
     out = {}
-    for row in S.objects.filter(site__in=sites, read_at__gte=now - FRESH_FOR):
+    for row in S.objects.filter(site__in=sites, read_at__gte=now - SHOW_FOR):
         out[row.site_id] = {"health": health(row, states.get(row.site_id, "")), "temperature": row.temperature,
-                            "sectors": count(row.attributes, REALLOCATED)}
+                            "sectors": count(row.attributes, REALLOCATED), "read_at": row.read_at,
+                            "old": now - row.read_at > OLD_AFTER}
     return out

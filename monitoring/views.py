@@ -188,8 +188,7 @@ def site_hdd(request, pk):
     disk = rec.hdds[0] if rec and rec.hdds else {}
     return render(request, "monitoring/site_hdd.html", {
         "nav": "sites", "site": site, "rec": rec, "row": row, "has_data": has_data,
-        "stale": has_data and timezone.now() - row.read_at > smart.FRESH_FOR,
-        "enabled": smart.enabled(site),
+        "stale": has_data and timezone.now() - row.read_at > smart.OLD_AFTER,
         "health": smart.health(row, rec.hdd_state if rec else "") if has_data else None,
         "attributes": smart.attribute_rows(row) if has_data else [],
         "sectors": smart.count(row.attributes, smart.REALLOCATED) if has_data else None,
@@ -201,11 +200,16 @@ def site_hdd(request, pk):
     })
 
 
-@require_POST
-@operator_required
-def site_hdd_refresh(request, pk):
+def _hdd_action(request, pk, action):
+    """Jalankan action(site, username, password) dengan akun admin NVR yang diketik; password tidak disimpan."""
     site = _hdd_site(pk)
-    ok, text = smart.refresh(site, channels.credentials())
+    username = (request.POST.get("username") or "").strip()[:32]
+    password = request.POST.get("password", "")
+    if username and password:
+        ok, text = action(site, username, password)
+    else:
+        ok, text = False, "Isi username dan password NVR."
+    del password
     (messages.success if ok else messages.error)(request, f"{site}: {text}")
     return redirect("site_hdd", pk=site.pk)
 
@@ -213,21 +217,18 @@ def site_hdd_refresh(request, pk):
 @require_POST
 @admin_required
 @sensitive_post_parameters("password")
+def site_hdd_refresh(request, pk):
+    return _hdd_action(request, pk, lambda site, u, p: smart.refresh(site, request.user, u, p))
+
+
+@require_POST
+@admin_required
+@sensitive_post_parameters("password")
 def site_hdd_test(request, pk):
-    """Mulai tes hardisk (Admin). Username/password admin NVR hanya dipakai sekali di memori, tidak disimpan."""
-    site = _hdd_site(pk)
-    username = (request.POST.get("username") or "").strip()[:32]
-    password = request.POST.get("password", "")
     kind = request.POST.get("kind", "")
     if kind not in dict(HddTest.KINDS):
-        ok, text = False, "Pilih jenis tes."
-    elif not username or not password:
-        ok, text = False, "Isi username dan password NVR."
-    else:
-        ok, text = smart.start_test(site, request.user, username, password, kind)
-    del password
-    (messages.success if ok else messages.error)(request, f"{site}: {text}")
-    return redirect("site_hdd", pk=site.pk)
+        kind = HddTest.SHORT
+    return _hdd_action(request, pk, lambda site, u, p: smart.start_test(site, request.user, u, p, kind))
 
 
 def _hik_url(site):

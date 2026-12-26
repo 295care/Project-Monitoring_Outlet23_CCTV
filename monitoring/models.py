@@ -849,7 +849,7 @@ class HddSmart(models.Model):
     OK, NO_ACCESS, UNSUPPORTED, UNKNOWN, FAILED = "ok", "no_access", "unsupported", "unknown", "failed"
     STATES = [
         (OK, "Terbaca"),
-        (NO_ACCESS, "Akun monitor belum punya izin membaca detail hardisk di NVR ini"),
+        (NO_ACCESS, "Akun yang dipakai tidak punya izin membaca detail hardisk di NVR ini"),
         (UNSUPPORTED, "NVR ini tidak menyediakan detail hardisk"),
         (UNKNOWN, "NVR tidak memberi data detail hardisk yang bisa dibaca"),
         (FAILED, "NVR tidak bisa dihubungi saat membaca detail hardisk"),
@@ -858,7 +858,6 @@ class HddSmart(models.Model):
     site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="smart")
     state = models.CharField(max_length=12, choices=STATES)
     tried_at = models.DateTimeField()
-    next_try_at = models.DateTimeField()
     # Kapan data di bawah ini berhasil dibaca; null = belum pernah.
     read_at = models.DateTimeField(null=True, blank=True)
     hdd_id = models.CharField(max_length=8, blank=True, default="")

@@ -456,6 +456,7 @@ def summarize(row, chans, alias=None, now=None):
     if lost:
         who = "Semua kamera" if len(lost) == len(chans) else _names(lost, alias)
         reasons.insert(0, f"{who}: hardisk {row.get_hdd_state_display().lower()}")
+    down = [c for c, v in known if v["state"] == CAM_DOWN]
     hdd_bad = fresh and row.hdd_problem
     since = row.hdd_since if hdd_bad else min((c.rec_since for c in bad if c.rec_since), default=None)
     return {
@@ -464,14 +465,20 @@ def summarize(row, chans, alias=None, now=None):
         "capacity": capacity_text(row.hdds),
         "ok": ok, "known": len(known), "total": len(chans),
         "all_known": bool(chans) and len(known) == len(chans),
-        "bad": len(bad), "reasons": reasons, "since": since, "checked_at": row.checked_at,
+        "bad": len(bad), "reasons": reasons, "down": _names(down, alias), "since": since, "checked_at": row.checked_at,
         "rec_checked_at": row.rec_checked_at,
         "problem": hdd_bad or bool(bad),
     }
 
 
-def dashboard_dict(s):
-    """Bentuk JSON untuk dashboard, atau None kalau tidak ada yang bisa ditampilkan."""
+def dashboard_dict(s, disk=None):
+    """Bentuk JSON untuk dashboard, atau None kalau tidak ada yang bisa ditampilkan.
+
+    disk: ringkasan smart.summaries() site ini. Hardisk yang masih merekam tetapi kesehatannya sudah
+    rendah (di bawah smart.DASHBOARD_BELOW) juga dihitung bermasalah.
+    """
+    from . import smart
+
     if s is None or not s["fresh"]:
         return None
     since = timezone.localtime(s["since"]).strftime("%d-%m %H.%M") if s["since"] else ""
@@ -481,9 +488,16 @@ def dashboard_dict(s):
         hdd = f"HDD {s['hdd_label'].lower()}"
     else:
         hdd = "HDD belum bisa dicek"
+    health = disk["health"] if disk else None
+    weak = None
+    if health and health.percent < smart.DASHBOARD_BELOW and not s["hdd_bad"]:
+        hdd = f"HDD kesehatan {health.percent}%"
+        weak = {"title": health.title, "bad": health.level == "bad",
+                "read_label": timezone.localtime(disk["read_at"]).strftime("%d-%m")}
     return {
         "hdd": hdd, "hdd_ok": s["hdd_ok"], "hdd_bad": s["hdd_bad"], "hdd_title": s["hdd_label"],
-        "ok": s["ok"], "known": s["known"], "total": s["total"], "bad": s["bad"], "problem": s["problem"],
+        "ok": s["ok"], "known": s["known"], "total": s["total"], "bad": s["bad"],
+        "problem": s["problem"] or bool(weak), "hdd_weak": weak,
         "reasons": s["reasons"], "since_label": since,
     }
 
@@ -541,6 +555,8 @@ def overview(sites, snap, now=None):
         if not text and not s["all_known"]:
             left = s["total"] - s["known"]
             s["reasons"].append(f"{left} kamera belum bisa dicek" if s["known"] else "Rekaman belum bisa dicek")
+        if not text and s["down"]:
+            s["reasons"].append(f"{s['down']}: kamera mati")   # masalah kamera, tidak dihitung masalah rekaman
         disk = disks.get(site.pk) if not text else None
         # Satu site bisa masuk dua kategori: hardisk mulai rusak dan sekaligus ada kamera yang tidak merekam.
         keys = {key}

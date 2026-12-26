@@ -34,8 +34,9 @@
 
   // Kamera bermasalah tetap Online, tetapi diurutkan sebelum Online biasa.
   function recIssue(s) { return !!(s.rec && s.rec.problem); }
+  function hddIssue(s) { return !!(s.rec && (s.rec.hdd_bad || s.rec.hdd_weak)); }
   function rank(s) {
-    if (recIssue(s) && s.rec.hdd_bad) return 3.4;
+    if (hddIssue(s)) return 3.4;
     return s.cam_issue ? 3.5 : recIssue(s) ? 3.6 : RANK[s.status];
   }
 
@@ -102,8 +103,9 @@
     var badge;
     if (s.status === "offline") badge = el("span", { cls: "st-off", text: "OFFLINE" });
     else if (s.status === "known") badge = el("span", { cls: "st-known", text: "OFFLINE · DIKETAHUI" });
-    else if (s.status === "online" && recIssue(s) && (s.rec.hdd_bad || !s.cam_issue)) {
+    else if (s.status === "online" && recIssue(s) && (hddIssue(s) || !s.cam_issue)) {
       badge = s.rec.hdd_bad ? el("span", { cls: "st-hdd", text: "HARDISK BERMASALAH", title: "NVR online · hardisk " + s.rec.hdd_title.toLowerCase() })
+        : s.rec.hdd_weak ? el("span", { cls: s.rec.hdd_weak.bad ? "st-hdd" : "st-cam", text: s.rec.hdd_weak.bad ? "HARDISK SEGERA GANTI" : "HARDISK MULAI RUSAK", title: "NVR online · " + s.rec.hdd + " · " + s.rec.hdd_weak.title })
         : el("span", { cls: "st-cam", text: "ADA YANG TIDAK MEREKAM", title: "NVR online · " + s.rec.reasons.join(" · ") });
       return el("td", null, [badge, el("div", { cls: "tiny " + (s.cam_issue ? "warn" : "muted"), style: "margin-top:3px", text: s.cam_issue ? s.cam_issue.text : "NVR tetap online" })]);
     }
@@ -238,7 +240,8 @@
 
   // Hardisk dan jumlah kamera yang merekam; penyebabnya hanya ditulis kalau ada masalah.
   function recInfo(r) {
-    var kids = [el("span", { cls: r.hdd_ok ? "g" : r.hdd_bad ? "r" : "muted", text: r.hdd, title: r.hdd_title })];
+    var kids = [el("span", { cls: r.hdd_weak ? (r.hdd_weak.bad ? "r" : "a") : r.hdd_ok ? "g" : r.hdd_bad ? "r" : "muted", text: r.hdd, title: r.hdd_title })];
+    if (r.hdd_weak) kids.push(el("span", { cls: "tiny muted", text: r.hdd_weak.title + " · dibaca " + r.hdd_weak.read_label }));
     if (r.known) kids.push(el("span", { cls: r.ok === r.total ? "g" : r.ok === 0 ? "r" : "a", text: r.ok + "/" + r.total + " merekam" }));
     if (r.known < r.total) kids.push(el("span", { cls: "tiny muted", text: (r.known ? (r.total - r.known) + " kamera" : "rekaman") + " belum bisa dicek" }));
     if (r.problem && r.reasons.length) kids.push(el("span", { cls: "tiny muted", text: r.reasons.join(" · ") }));

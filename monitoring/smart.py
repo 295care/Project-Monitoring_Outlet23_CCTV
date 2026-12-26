@@ -26,6 +26,7 @@ from .models import HddSample, HddSmart, HddTest, RecordingStatus
 S = HddSmart
 R = RecordingStatus
 OLD_AFTER = timedelta(days=14)    # lebih lama dari ini diberi tanda supaya dibaca ulang
+DASHBOARD_BELOW = 50             # kesehatan di bawah ini masuk Rekaman bermasalah di dashboard
 SHOW_FOR = timedelta(days=60)     # lebih lama dari ini tidak ditampilkan lagi di daftar
 TREND = timedelta(days=30)
 KEEP_SAMPLES = timedelta(days=90)

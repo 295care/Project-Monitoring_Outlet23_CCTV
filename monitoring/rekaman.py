@@ -353,15 +353,15 @@ def save(site, res, now=None):
 
 # --- Aktif bertahap -----------------------------------------------------------------------
 
-def scope(feature=FEATURE):
+def scope():
     """"semua", atau himpunan nomor router yang dicek."""
-    text = FeatureScope.objects.filter(name=feature).values_list("routers", flat=True).first() or ""
+    text = FeatureScope.objects.filter(name=FEATURE).values_list("routers", flat=True).first() or ""
     return ALL if text == ALL else {int(x) for x in text.split(",") if x}
 
 
-def set_scope(value, feature=FEATURE):
+def set_scope(value):
     text = ALL if value == ALL else ",".join(str(n) for n in sorted(value))
-    FeatureScope.objects.update_or_create(name=feature, defaults={"routers": text})
+    FeatureScope.objects.update_or_create(name=FEATURE, defaults={"routers": text})
 
 
 def check_all(creds, reader=read, now=None, workers=8):

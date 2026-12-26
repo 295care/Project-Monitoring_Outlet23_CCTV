@@ -4,10 +4,9 @@
 #   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --mentah        # sekalian jawaban asli NVR
 #   sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan 12      # tampilkan router 12 di website
 #   sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan semua   # semua site
-# Detail hardisk (S.M.A.R.T., persentase kesehatan) diaktifkan terpisah, tambahkan --smart:
-#   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart
-#   sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan semua
-#   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart --izin       # akun monitor belum punya izin
+# Detail hardisk (S.M.A.R.T., persentase kesehatan) dibaca berkala dengan password admin NVR (diketik, tidak disimpan):
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart            # semua site
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart         # satu site
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo bash $0 $*"; exit 1; }
 cd /srv/outlet23

@@ -5,7 +5,7 @@ from io import StringIO
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -125,24 +125,11 @@ class SiteTests(TestCase):
         for kw, want in (({}, "ok"), ({"code": 403}, "no_access"), ({"code": 404}, "unsupported"), ({"body": "<x/>"}, "unknown"),
                          ({"body": xml(attrs=[])}, "unknown")):
             with self.nvr(**kw):
-                self.assertEqual(smart.read(addr, ("m", "p"), "1").state, want)
+                self.assertEqual(smart.read_site(addr, ("a", "p"), "1").state, want)
         self.assertEqual(Nvr.seen[0][1], "/ISAPI/ContentMgmt/Storage/hdd/1/SMARTTest/status")
-        self.assertEqual(smart.read("127.0.0.1:1", ("m", "p"), "1").state, "failed")
-
-    def test_schedule(self):
-        reader = mock.Mock(side_effect=lambda *a: smart.SmartResult("ok", "1", smart.parse_status(xml(test="progress", percent=40))))
-        self.assertEqual(smart.check_all(("m", "p"), reader=reader, now=self.now), 0)   # belum diaktifkan
-        call_command("cek_rekaman", smart=True, aktifkan=["1"], stdout=StringIO())
-        self.assertEqual((smart.scope(), rekaman.scope()), ({1}, set()))
-        for minutes in (0, 5):
-            smart.check_all(("m", "p"), reader=reader, now=self.now + timedelta(minutes=minutes))
-        self.assertEqual(reader.call_count, 1)
-        HddTest.objects.create(site=self.site, kind="short", started_at=self.now)
-        smart.check_all(("m", "p"), reader=reader, now=self.now + timedelta(minutes=10))   # tes berjalan: baca tiap 5 menit
-        self.assertEqual((reader.call_count, HddTest.objects.get().percent), (2, 40))
-        smart.set_scope(set())
-        smart.check_all(("m", "p"), reader=reader, now=self.now + timedelta(minutes=14))   # hasil tes tetap ditunggu
-        self.assertEqual(reader.call_count, 3)
+        self.assertEqual(smart.read_site("127.0.0.1:1", ("a", "p"), "1").state, "failed")
+        with self.nvr(code=401), self.assertRaises(nvr_admin.AdminRejected):
+            smart.read_site(addr, ("a", "p"), "1")
 
     def test_failed_read_keeps_last_data(self):
         self.save(sectors=20)
@@ -172,7 +159,7 @@ class SiteTests(TestCase):
         url = reverse("site_hdd", args=[self.site.pk])
         self.assertEqual(self.client.get(url).status_code, 302)
         self.login(OPERATOR)
-        self.assertContains(self.client.get(url), "Pembacaan otomatis belum diaktifkan")
+        self.assertContains(self.client.get(url), "Minta Admin untuk membacanya")
         self.save(sectors=391, temp=56)
         r = self.client.get(url)
         self.assertContains(r, "391 sektor rusak")
@@ -180,27 +167,38 @@ class SiteTests(TestCase):
         self.assertNotContains(r, "Mulai tes hardisk")
         self.assertEqual(self.start().status_code, 403)
         smart.save(self.site, smart.SmartResult("no_access", "1"), self.now)
-        self.assertContains(self.client.get(url), "belum punya izin membaca detail hardisk")
+        self.assertContains(self.client.get(url), "tidak punya izin membaca detail hardisk")
 
-    def test_refresh_is_throttled(self):
-        self.login(OPERATOR)
+    def test_refresh_needs_admin_password(self):
         url = reverse("site_hdd_refresh", args=[self.site.pk])
-        with self.nvr(), mock.patch("monitoring.channels.credentials", return_value=("monitor", "x")):
-            self.assertContains(self.client.post(url, follow=True), "dibaca ulang")
-            self.assertContains(self.client.post(url, follow=True), "Baru saja dibaca")
-        self.assertEqual(len(Nvr.seen), 1)
+        data = {"username": "admin", "password": "Rahasia-99"}
+        self.login(OPERATOR)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.login(ADMIN)
+        with self.nvr(body=xml(sectors=20)):
+            self.assertContains(self.client.post(url, {"username": "admin"}, follow=True), "Isi username dan password")
+            self.assertEqual(Nvr.seen, [])
+            self.assertContains(self.client.post(url, data, follow=True), "dibaca ulang")
+        self.assertEqual(smart.health(HddSmart.objects.get()).percent, 80)
+        with self.nvr(code=401):
+            for _ in range(4):
+                r = self.client.post(url, data, follow=True)
+        self.assertContains(r, "3 kali ditolak")
+        self.assertEqual(HddSmart.objects.get().state, "ok")   # password salah tidak menghapus data
 
     def test_start_test_and_result(self):
         self.login(ADMIN)
         with self.nvr(body=xml(test="ok")):
             self.assertContains(self.start(), "Tes singkat dimulai")
-            self.assertContains(self.start(), "masih berjalan")
-        puts = [s for s in Nvr.seen if s[0] == "PUT"]
-        self.assertEqual(len(puts), 1)
-        self.assertEqual(puts[0][1], "/ISAPI/ContentMgmt/Storage/hdd/1/SMARTTest/start")
-        self.assertIn("<testType>short</testType>", puts[0][2])
+        self.assertEqual([s[0] for s in Nvr.seen], ["GET", "PUT"])
+        self.assertEqual(Nvr.seen[1][1], "/ISAPI/ContentMgmt/Storage/hdd/1/SMARTTest/start")
+        self.assertIn("<testType>short</testType>", Nvr.seen[1][2])
         test = HddTest.objects.get()
-        self.assertEqual(test.status, "running")   # "ok" milik tes sebelumnya tidak dianggap hasil tes ini
+        self.save(at=test.started_at + timedelta(seconds=20), test="ok")
+        self.assertEqual(HddTest.objects.get().status, "running")   # "ok" milik tes sebelumnya
+        with self.nvr(body=xml(test="progress", percent=40)):
+            self.assertContains(self.start(), "masih berjalan di NVR")
+        self.assertEqual((HddTest.objects.get().percent, sum(s[0] == "PUT" for s in Nvr.seen)), (40, 1))
         self.save(at=test.started_at + timedelta(minutes=5), test="read_failed")
         test.refresh_from_db()
         self.assertEqual((test.status, test.finished_at is not None), ("failed", True))
@@ -208,11 +206,11 @@ class SiteTests(TestCase):
 
     def test_start_rejected_or_refused(self):
         self.login(ADMIN)
-        with self.nvr(put_code=401):
+        with self.nvr(code=401):
             for _ in range(4):
                 r = self.start()
         self.assertContains(r, "3 kali ditolak")
-        self.assertEqual(sum(s[0] == "PUT" for s in Nvr.seen), 3)
+        self.assertEqual([s[0] for s in Nvr.seen], ["GET"] * 3)
         AuditLog.objects.all().delete()
         busy = "<ResponseStatus><statusCode>2</statusCode><subStatusCode>deviceBusy</subStatusCode></ResponseStatus>"
         for code in (503, 200):
@@ -225,81 +223,28 @@ class SiteTests(TestCase):
         smart.save(self.site, smart.SmartResult("no_access", "1"), self.now)
         self.assertEqual(HddTest.objects.get().status, "unread")
 
-    def test_command_shows_health(self):
+    def command(self, *args, **kw):
         out = StringIO()
-        with self.nvr(body=xml(sectors=391)), mock.patch("monitoring.channels.credentials", return_value=("m", "p")):
-            call_command("cek_rekaman", "1", smart=True, mentah=True, stdout=out)
-        self.assertIn("Kesehatan: 65%", out.getvalue())
-        self.assertIn("SmartTestStatus", out.getvalue())
-        self.assertFalse(HddSmart.objects.exists())
-
-
-class FakeNvr:
-    """NVR tiruan untuk izin: need = izin yang dibutuhkan supaya S.M.A.R.T. terbaca akun monitor."""
-
-    def __init__(self, need, admin_ok=True, restore_ok=True):
-        self.need, self.admin_ok, self.restore_ok = need, admin_ok, restore_ok
-        self.perm = ("<UserPermission><id>2</id><userID>2</userID><remotePermission><preview>true</preview>"
-                     "<logOrStateCheck>false</logOrStateCheck><parameterConfig>false</parameterConfig>"
-                     "</remotePermission></UserPermission>")
-        self.puts = []
-
-    def request(self, opener, url, method="GET", body=None):
-        if url.endswith("/SMARTTest/status"):
-            if opener == "monitor" and f"<{self.need}>true" not in self.perm:
-                raise nvr_admin.NvrError("HTTP 403: lowPrivilege")
-            return "<x/>"
-        assert opener == "admin"
-        if not self.admin_ok:
-            raise nvr_admin.AdminRejected()
-        if method == "PUT":
-            if not self.restore_ok and self.puts:
-                raise nvr_admin.NvrError("HTTP 500")
-            self.puts.append(body)
-            self.perm = body
-            return ""
-        if url.endswith("/users"):
-            return "<UserList><User><id>2</id><userName>monitor</userName><userLevel>Viewer</userLevel></User></UserList>"
-        return self.perm if url.endswith("/2") else f"<UserPermissionList>{self.perm}</UserPermissionList>"
-
-
-class AccessTests(TestCase):
-    def fix(self, nvr, diagnose=True):
-        with (mock.patch("monitoring.nvr_admin._request", nvr.request),
-              mock.patch("monitoring.channels._opener", lambda base, creds: creds[0])):
-            return nvr_admin.fix_smart_access("203.0.113.1:80", ("admin", "p"), ("monitor", "x"), smart.status_path("1"), diagnose)
-
-    def test_log_permission_is_kept_when_it_helps(self):
-        nvr = FakeNvr("logOrStateCheck")
-        res = self.fix(nvr)
-        self.assertEqual((res.ok, res.changed, len(nvr.puts)), (True, True, 1))
-        self.assertIn("<parameterConfig>false", nvr.perm)
-        self.assertEqual((self.fix(nvr).ok, len(nvr.puts)), (True, 1))   # sudah bisa: tidak diubah lagi
-
-    def test_config_permission_is_only_tested_and_restored(self):
-        nvr = FakeNvr("parameterConfig")
-        before = nvr.perm
-        res = self.fix(nvr)
-        self.assertEqual((res.ok, res.changed, nvr.perm), (False, False, before))
-        self.assertIn("ubah pengaturan: BISA", res.message)
-        self.assertIn("akun admin: BISA", res.message)
-        nvr = FakeNvr("parameterConfig")
-        self.fix(nvr, diagnose=False)
-        self.assertFalse(any("<parameterConfig>true" in p for p in nvr.puts))
-
-    def test_failed_restore_is_reported(self):
-        self.assertIn("GAGAL dikembalikan", self.fix(FakeNvr("parameterConfig", restore_ok=False)).message)
-
-    def test_command_stops_after_three_rejects(self):
-        for n in range(1, 6):
-            Site.objects.create(site_id=f"S23-{n:03}", name=f"Site {n}", router_number=n, nvr_host=f"192.168.31.{n}",
-                                probe_target=f"203.0.113.{n}:80", channel_capacity=4, channel_check=True)
-        out = StringIO()
-        with (mock.patch("monitoring.nvr_admin._request", FakeNvr("x", admin_ok=False).request),
-              mock.patch("monitoring.channels._opener", lambda base, creds: creds[0]),
-              mock.patch("monitoring.channels.credentials", return_value=("monitor", "x")),
-              mock.patch("getpass.getpass", return_value="Rahasia-99")):
-            call_command("cek_rekaman", smart=True, izin=True, stdout=out)
-        self.assertIn("[3/5] GAGAL", out.getvalue())
-        self.assertNotIn("[4/5]", out.getvalue())
+        with mock.patch("getpass.getpass", return_value="Rahasia-99"):
+            call_command("cek_rekaman", *args, smart=True, stdout=out, **kw)
         self.assertNotIn("Rahasia-99", out.getvalue())
+        return out.getvalue()
+
+    def test_command_reads_and_saves(self):
+        with self.nvr(body=xml(sectors=391)):
+            out = self.command("1", mentah=True)
+        self.assertIn("kesehatan 65%", out)
+        self.assertIn("SmartTestStatus", out)
+        self.assertEqual(HddSmart.objects.get().state, "ok")
+        with self.assertRaises(CommandError):
+            self.command(aktifkan=["semua"])
+
+    def test_command_stops_when_password_is_wrong(self):
+        for n in range(2, 7):
+            site = Site.objects.create(site_id=f"S23-{n:03}", name=f"Site {n}", router_number=n, nvr_host=f"192.168.31.{n}",
+                                       probe_target=f"203.0.113.{n}:80", channel_capacity=4, channel_check=True)
+            rekaman.save(site, rekaman.ReadResult(state="normal", hdds=rekaman.parse_storage(storage("ok"))), self.now)
+        with mock.patch("monitoring.smart.read_site", side_effect=nvr_admin.AdminRejected) as read:
+            out = self.command()
+        self.assertIn("Dihentikan", out)
+        self.assertEqual(read.call_count, 3)

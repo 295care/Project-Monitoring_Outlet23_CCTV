@@ -38,7 +38,7 @@
         <td colspan="7"><span class="small muted">{{ r.text }}</span></td>
         {% else %}
         <td>{% if r.s.hdd_bad %}<span class="st-hdd">{{ r.s.hdd_label|upper }}</span>{% elif r.disk.health.failing %}<span class="{% if r.disk.health.level == "bad" %}st-hdd{% else %}st-cam{% endif %}">{% if r.disk.health.level == "bad" %}SEGERA GANTI{% else %}MULAI RUSAK{% endif %}</span>{% if r.disk.sectors %}<div class="tiny muted" style="margin-top:3px">{{ r.disk.sectors }} sektor rusak</div>{% endif %}{% elif r.s.hdd_ok %}<span class="st-on">NORMAL</span>{% else %}<span class="small muted">{{ r.s.hdd_label }}</span>{% endif %}</td>
-        <td>{% if r.disk.health %}<span class="hp {{ r.disk.health.level }}"><b class="m">{{ r.disk.health.percent }}%</b><span class="hb"><i style="width:{{ r.disk.health.percent }}%"></i></span></span>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td>{% if r.disk.health %}<span class="hp {{ r.disk.health.level }}"><b class="m">{{ r.disk.health.percent }}%</b><span class="hb"><i style="width:{{ r.disk.health.percent }}%"></i></span></span><div class="tiny {% if r.disk.old %}warn{% else %}muted{% endif %}" style="margin-top:3px">dibaca {{ r.disk.read_at|date:"d M" }}</div>{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="m small">{{ r.s.capacity|default:"—" }}</td>
         <td class="m small">{% if r.disk.temperature %}<span class="{% if r.disk.temperature >= 55 %}warn{% endif %}">{{ r.disk.temperature }}°C</span>{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="m {% if r.s.known and r.s.ok == 0 %}crit{% elif r.s.bad %}warn{% endif %}">{% if r.s.known %}{{ r.s.ok }}/{{ r.s.total }}{% else %}<span class="faint">—</span>{% endif %}</td>
@@ -54,5 +54,5 @@
     </tbody>
   </table>
 </div>
-<p class="tiny muted">"Jadwal belum diatur" berarti kameranya hidup, tetapi jadwal rekam kanal itu kosong atau dimatikan di NVR. Hardisk dicek tiap 5 menit, rekaman tiap 15 menit. Kamera yang mati dihitung tidak merekam, tetapi masalahnya tampil di Kamera bermasalah. Kesehatan adalah perkiraan CMS dari data S.M.A.R.T., dibaca tiap 6 jam.</p>
+<p class="tiny muted">"Jadwal belum diatur" berarti kameranya hidup, tetapi jadwal rekam kanal itu kosong atau dimatikan di NVR. Hardisk dicek tiap 5 menit, rekaman tiap 15 menit. Kamera yang mati dihitung tidak merekam, tetapi masalahnya tampil di Kamera bermasalah. Kesehatan adalah perkiraan CMS dari data S.M.A.R.T. pada tanggal yang tertulis di bawahnya; dibaca oleh Admin karena NVR meminta password admin.</p>
 {% endblock %}

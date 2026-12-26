@@ -276,24 +276,17 @@ sudo bash /srv/outlet23/deploy/outlet23-rekaman --matikan
 
 ### Detail, kesehatan, dan tes hardisk
 
-Kode: `monitoring/smart.py`. Data S.M.A.R.T. dibaca tiap 6 jam dengan akun `monitor`, diaktifkan terpisah:
+Kode: `monitoring/smart.py`. NVR hanya memberi data S.M.A.R.T. ke akun yang boleh mengubah pengaturan, jadi akun
+`monitor` (lihat-saja) tidak bisa membacanya dan data ini tidak dibaca otomatis. Jalankan berkala, misalnya tiap
+minggu; password admin NVR diketik sekali dan tidak disimpan:
 
 ```bash
-sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart                # uji satu NVR, hanya ditampilkan
-sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan 12     # aktif untuk router 12
-sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan semua
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart             # semua site
+sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart          # satu site
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --beda 19   # router 19 password admin-nya berbeda
 ```
 
-Kalau hasil uji berbunyi "Akun monitor belum punya izin", jalankan (password admin NVR diketik, tidak disimpan):
-
-```bash
-sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart --izin   # satu NVR, sekaligus mencari izin yang kurang
-sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --izin      # semua site
-```
-
-Yang dinyalakan hanya izin remote "lihat log dan status", dan hanya kalau memang membantu. Di satu NVR perintah ini
-juga menguji izin "ubah pengaturan" sebentar untuk mencari penyebab, lalu mengembalikannya: akun `monitor` harus
-tetap lihat-saja.
+Satu site juga bisa dibaca dari website: *Detail hardisk → Baca ulang sekarang* (Admin).
 
 - NVR tidak memberi persentase, jadi **Kesehatan** adalah perkiraan CMS: 100% dikurangi sektor rusak (10-60),
   sektor menunggu dialihkan dan gagal dibaca (15-50 masing-masing), suhu mulai 55°C (5-10), dan umur di atas

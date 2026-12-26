@@ -284,6 +284,17 @@ sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan 12     # akti
 sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan semua
 ```
 
+Kalau hasil uji berbunyi "Akun monitor belum punya izin", jalankan (password admin NVR diketik, tidak disimpan):
+
+```bash
+sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart --izin   # satu NVR, sekaligus mencari izin yang kurang
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --izin      # semua site
+```
+
+Yang dinyalakan hanya izin remote "lihat log dan status", dan hanya kalau memang membantu. Di satu NVR perintah ini
+juga menguji izin "ubah pengaturan" sebentar untuk mencari penyebab, lalu mengembalikannya: akun `monitor` harus
+tetap lihat-saja.
+
 - NVR tidak memberi persentase, jadi **Kesehatan** adalah perkiraan CMS: 100% dikurangi sektor rusak (10-60),
   sektor menunggu dialihkan dan gagal dibaca (15-50 masing-masing), suhu mulai 55°C (5-10), dan umur di atas
   3 tahun (10-20). Dinilai NVR punya sektor rusak: paling tinggi 69%. Dinilai gagal, error, atau tes

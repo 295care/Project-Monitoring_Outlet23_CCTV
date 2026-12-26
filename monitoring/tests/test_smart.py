@@ -10,7 +10,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from monitoring import channels, rekaman, smart
+from monitoring import channels, nvr_admin, rekaman, smart
 from monitoring.models import AuditLog, HddSample, HddSmart, HddTest, Site
 from monitoring.roles import ADMIN, OPERATOR
 from monitoring.tests.test_rekaman import storage
@@ -232,3 +232,74 @@ class SiteTests(TestCase):
         self.assertIn("Kesehatan: 65%", out.getvalue())
         self.assertIn("SmartTestStatus", out.getvalue())
         self.assertFalse(HddSmart.objects.exists())
+
+
+class FakeNvr:
+    """NVR tiruan untuk izin: need = izin yang dibutuhkan supaya S.M.A.R.T. terbaca akun monitor."""
+
+    def __init__(self, need, admin_ok=True, restore_ok=True):
+        self.need, self.admin_ok, self.restore_ok = need, admin_ok, restore_ok
+        self.perm = ("<UserPermission><id>2</id><userID>2</userID><remotePermission><preview>true</preview>"
+                     "<logOrStateCheck>false</logOrStateCheck><parameterConfig>false</parameterConfig>"
+                     "</remotePermission></UserPermission>")
+        self.puts = []
+
+    def request(self, opener, url, method="GET", body=None):
+        if url.endswith("/SMARTTest/status"):
+            if opener == "monitor" and f"<{self.need}>true" not in self.perm:
+                raise nvr_admin.NvrError("HTTP 403: lowPrivilege")
+            return "<x/>"
+        assert opener == "admin"
+        if not self.admin_ok:
+            raise nvr_admin.AdminRejected()
+        if method == "PUT":
+            if not self.restore_ok and self.puts:
+                raise nvr_admin.NvrError("HTTP 500")
+            self.puts.append(body)
+            self.perm = body
+            return ""
+        if url.endswith("/users"):
+            return "<UserList><User><id>2</id><userName>monitor</userName><userLevel>Viewer</userLevel></User></UserList>"
+        return self.perm if url.endswith("/2") else f"<UserPermissionList>{self.perm}</UserPermissionList>"
+
+
+class AccessTests(TestCase):
+    def fix(self, nvr, diagnose=True):
+        with (mock.patch("monitoring.nvr_admin._request", nvr.request),
+              mock.patch("monitoring.channels._opener", lambda base, creds: creds[0])):
+            return nvr_admin.fix_smart_access("203.0.113.1:80", ("admin", "p"), ("monitor", "x"), smart.status_path("1"), diagnose)
+
+    def test_log_permission_is_kept_when_it_helps(self):
+        nvr = FakeNvr("logOrStateCheck")
+        res = self.fix(nvr)
+        self.assertEqual((res.ok, res.changed, len(nvr.puts)), (True, True, 1))
+        self.assertIn("<parameterConfig>false", nvr.perm)
+        self.assertEqual((self.fix(nvr).ok, len(nvr.puts)), (True, 1))   # sudah bisa: tidak diubah lagi
+
+    def test_config_permission_is_only_tested_and_restored(self):
+        nvr = FakeNvr("parameterConfig")
+        before = nvr.perm
+        res = self.fix(nvr)
+        self.assertEqual((res.ok, res.changed, nvr.perm), (False, False, before))
+        self.assertIn("ubah pengaturan: BISA", res.message)
+        self.assertIn("akun admin: BISA", res.message)
+        nvr = FakeNvr("parameterConfig")
+        self.fix(nvr, diagnose=False)
+        self.assertFalse(any("<parameterConfig>true" in p for p in nvr.puts))
+
+    def test_failed_restore_is_reported(self):
+        self.assertIn("GAGAL dikembalikan", self.fix(FakeNvr("parameterConfig", restore_ok=False)).message)
+
+    def test_command_stops_after_three_rejects(self):
+        for n in range(1, 6):
+            Site.objects.create(site_id=f"S23-{n:03}", name=f"Site {n}", router_number=n, nvr_host=f"192.168.31.{n}",
+                                probe_target=f"203.0.113.{n}:80", channel_capacity=4, channel_check=True)
+        out = StringIO()
+        with (mock.patch("monitoring.nvr_admin._request", FakeNvr("x", admin_ok=False).request),
+              mock.patch("monitoring.channels._opener", lambda base, creds: creds[0]),
+              mock.patch("monitoring.channels.credentials", return_value=("monitor", "x")),
+              mock.patch("getpass.getpass", return_value="Rahasia-99")):
+            call_command("cek_rekaman", smart=True, izin=True, stdout=out)
+        self.assertIn("[3/5] GAGAL", out.getvalue())
+        self.assertNotIn("[4/5]", out.getvalue())
+        self.assertNotIn("Rahasia-99", out.getvalue())

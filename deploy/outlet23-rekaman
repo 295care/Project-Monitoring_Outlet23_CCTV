@@ -7,6 +7,7 @@
 # Detail hardisk (S.M.A.R.T., persentase kesehatan) diaktifkan terpisah, tambahkan --smart:
 #   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart
 #   sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart --aktifkan semua
+#   sudo bash /srv/outlet23/deploy/outlet23-rekaman 12 --smart --izin       # akun monitor belum punya izin
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo bash $0 $*"; exit 1; }
 cd /srv/outlet23

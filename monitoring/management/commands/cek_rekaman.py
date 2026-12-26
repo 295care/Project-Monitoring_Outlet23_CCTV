@@ -13,14 +13,24 @@ Dengan --smart, perintah yang sama berlaku untuk detail hardisk (S.M.A.R.T., per
 
     cek_rekaman 12 --smart
     cek_rekaman --smart --aktifkan 12
+
+Kalau akun monitor belum boleh membaca detail hardisk (password admin NVR diketik, tidak disimpan):
+
+    cek_rekaman 12 --smart --izin   # cari izin yang kurang dan nyalakan kalau aman
+    cek_rekaman --smart --izin      # semua site yang aktif
 """
 
+import getpass
 import xml.etree.ElementTree as ET
 
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 
-from monitoring import channels, nvr_login, rekaman, smart
+from monitoring import channels, nvr_admin, nvr_login, rekaman, smart
 from monitoring.models import HddSmart, RecordingStatus, Site
+from monitoring.services import record_audit
+
+STOP_AFTER_REJECTS = 3
 
 
 class Command(BaseCommand):
@@ -32,6 +42,12 @@ class Command(BaseCommand):
         parser.add_argument("--aktifkan", nargs="+", metavar="ROUTER", help="Nomor router, atau: semua")
         parser.add_argument("--matikan", action="store_true")
         parser.add_argument("--smart", action="store_true", help="Untuk detail hardisk (S.M.A.R.T.).")
+        parser.add_argument("--izin", action="store_true",
+                            help="Beri akun monitor izin membaca detail hardisk (butuh password admin NVR).")
+        parser.add_argument("--admin", default="admin", help="Nama akun admin NVR (default: admin).")
+
+    def ask(self, prompt):
+        return getpass.getpass(prompt)
 
     def handle(self, *args, **o):
         self.part = smart if o["smart"] else rekaman
@@ -42,6 +58,10 @@ class Command(BaseCommand):
             return
         if o["aktifkan"]:
             return self._enable(o["aktifkan"])
+        if o["izin"]:
+            if not o["smart"]:
+                raise CommandError("Pakai bersama --smart: --smart --izin")
+            return self._access(o["router"], o["admin"])
         if not o["router"]:
             now = self.part.scope()
             text = "semua site" if now == rekaman.ALL else ", ".join(map(str, sorted(now))) or "belum ada"
@@ -74,6 +94,43 @@ class Command(BaseCommand):
         self.part.set_scope(routers | (set() if now == rekaman.ALL else now))
         self.stdout.write(f"Aktif untuk router: {', '.join(map(str, sorted(self.part.scope())))}. "
                           "Hasil pertama tampil di website sekitar 5 menit lagi.")
+
+    def _access(self, routers, admin):
+        monitor = channels.credentials()
+        if monitor is None:
+            raise CommandError("Akun monitor NVR belum diatur. Jalankan: sudo outlet23-nvr-monitor")
+        sites = self._sites(routers) if routers else list(channels.pilot_sites())
+        sites = sorted((s for s in sites if s.probe_target), key=lambda s: s.router_number)
+        if not sites:
+            raise CommandError("Tidak ada site yang cocok.")
+        password = self.ask(f"Password {admin} NVR ({len(sites)} NVR): ")
+        if not password:
+            raise CommandError("Password kosong, dibatalkan.")
+        ok, failed, rejects, changed = 0, [], 0, []
+        for i, site in enumerate(sites, 1):
+            res = nvr_admin.fix_smart_access(site.probe_target, (admin, password), monitor,
+                                             smart.status_path(smart.hdd_id(site) or "1"), diagnose=len(sites) == 1)
+            self.stdout.write(f"[{i}/{len(sites)}] {'OK   ' if res.ok else 'GAGAL'} {site}: {res.message}")
+            if res.ok:
+                ok += 1
+                # Baca lagi di pengecekan berikutnya, tidak menunggu jeda karena ditolak.
+                HddSmart.objects.filter(site=site, state=HddSmart.NO_ACCESS).update(next_try_at=timezone.now())
+            else:
+                failed.append(site)
+            if res.changed:
+                changed.append(site.router_number)
+            rejects = rejects + 1 if res.admin_rejected else 0
+            if rejects >= STOP_AFTER_REJECTS:
+                self.stdout.write(self.style.ERROR(
+                    f"Password admin ditolak {STOP_AFTER_REJECTS} NVR berturut-turut. Dihentikan supaya NVR tidak "
+                    "mengunci IP server."))
+                break
+        del password
+        self.stdout.write(f"Bisa membaca detail hardisk: {ok} NVR, gagal: {len(failed)} NVR"
+                          + (f" (router {', '.join(str(s.router_number) for s in failed)})" if failed else ""))
+        if changed:
+            record_audit(None, "monitor", None, f"Izin lihat log dan status akun monitor dinyalakan di {len(changed)} NVR",
+                         {"ok": changed})
 
     def _show_smart(self, site, creds, raw):
         self.stdout.write(f"== {site} ==")

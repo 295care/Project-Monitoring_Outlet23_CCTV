@@ -188,3 +188,102 @@ def setup_monitor(address, admin_creds, monitor_creds, dry_run=False):
         return SetupResult(False, "jawaban NVR bukan XML yang dikenali")
     except (urllib.error.URLError, OSError) as e:
         return SetupResult(False, f"NVR tidak bisa dihubungi: {getattr(e, 'reason', e)}"[:200])
+
+
+# --- Izin akun monitor untuk detail hardisk (S.M.A.R.T.) ------------------------------------
+
+LOG_PERM, CONFIG_PERM = "logOrStateCheck", "parameterConfig"
+
+
+@dataclass
+class AccessResult:
+    ok: bool                 # akun monitor sekarang bisa membaca detail hardisk
+    message: str
+    changed: bool = False    # izin di NVR diubah dan dibiarkan aktif
+    admin_rejected: bool = False
+
+
+def _allow(perm_xml, name):
+    """XML UserPermission dengan satu izin remote dinyalakan."""
+    root = ET.fromstring(perm_xml)
+    if root.tag.startswith("{"):
+        ET.register_namespace("", root.tag[1: root.tag.index("}")])
+    remote = _child(root, "remotePermission")
+    if remote is None:
+        raise NvrError("format izin akun tidak dikenali (remotePermission tidak ada)")
+    _child(remote, name, create=True).text = "true"
+    return ET.tostring(root, encoding="unicode")
+
+
+def _why_not(opener, url):
+    """"" kalau url bisa dibaca, selain itu alasan penolakan NVR."""
+    try:
+        _request(opener, url)
+        return ""
+    except AdminRejected:
+        return "HTTP 401"
+    except NvrError as e:
+        return str(e)
+
+
+def fix_smart_access(address, admin_creds, monitor_creds, path, diagnose=False):
+    """Beri akun monitor izin membaca detail hardisk (path = alamat status S.M.A.R.T.).
+
+    Yang dinyalakan hanya izin "lihat log dan status", dan hanya dibiarkan aktif kalau memang membantu.
+    diagnose: kalau itu belum cukup, coba juga izin "ubah pengaturan" dan akun admin untuk mencari
+    penyebabnya. Izin ubah pengaturan selalu dikembalikan lagi, karena akun monitor harus tetap lihat-saja.
+    """
+    base = f"http://{address}"
+    url = base + path
+
+    def monitor_error():
+        return _why_not(channels._opener(base, monitor_creds), url)
+
+    try:
+        first = monitor_error()
+        if not first:
+            return AccessResult(True, "akun monitor sudah bisa membaca detail hardisk")
+        opener = channels._opener(base, admin_creds)
+        user = next((u for u in parse_users(_request(opener, base + USERS_PATH)) if u[1] == monitor_creds[0]), None)
+        if user is None:
+            return AccessResult(False, "akun monitor tidak ada di NVR ini")
+        pid = _permission_id(opener, base, user[0])
+        if not pid:
+            return AccessResult(False, "izin akun monitor tidak ditemukan")
+        perm_url = f"{base}{PERM_PATH}/{pid}"
+        original = _request(opener, perm_url)
+        notes = [f"tanpa perubahan: {first}"]
+        for name, label in [(LOG_PERM, "lihat log dan status")] + ([(CONFIG_PERM, "ubah pengaturan")] if diagnose else []):
+            keep = False
+            try:
+                try:
+                    _request(opener, perm_url, "PUT", _allow(original, name))
+                except NvrError as e:
+                    notes.append(f"izin {label}: tidak bisa dinyalakan ({e})")
+                    continue
+                error = monitor_error()
+                if not error and name == LOG_PERM:
+                    keep = True
+                    return AccessResult(True, f"izin {label} dinyalakan, detail hardisk sekarang terbaca", changed=True)
+                notes.append(f"izin {label}: {error or 'BISA, tetapi dikembalikan karena akun monitor harus lihat-saja'}")
+            finally:
+                if not keep:
+                    _restore(opener, perm_url, original)
+        if diagnose:
+            notes.append(f"akun {admin_creds[0]}: {_why_not(opener, url) or 'BISA'}")
+        return AccessResult(False, "; ".join(notes))
+    except AdminRejected:
+        return AccessResult(False, "password admin ditolak NVR", admin_rejected=True)
+    except NvrError as e:
+        return AccessResult(False, f"NVR menolak: {e}")
+    except ET.ParseError:
+        return AccessResult(False, "jawaban NVR bukan XML yang dikenali")
+    except (urllib.error.URLError, OSError) as e:
+        return AccessResult(False, f"NVR tidak bisa dihubungi: {getattr(e, 'reason', e)}"[:200])
+
+
+def _restore(opener, perm_url, original):
+    try:
+        _request(opener, perm_url, "PUT", original)
+    except (AdminRejected, NvrError, urllib.error.URLError, OSError) as e:
+        raise NvrError(f"izin akun monitor GAGAL dikembalikan ({e}). Periksa izin akun monitor di web NVR") from e

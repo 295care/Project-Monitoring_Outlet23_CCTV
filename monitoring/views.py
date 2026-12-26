@@ -14,14 +14,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from . import autofill, backup, channels, hikconnect, kamera_terakhir, nvr_login, rekaman
+from . import autofill, backup, channels, hikconnect, kamera_terakhir, nvr_login, rekaman, smart
 from . import history as hist
 from . import quality
 from . import reports
 from . import status as st
 from .accounts import LOCK_MINUTES, temp_password
 from .forms import CloseSiteForm, MaintenanceForm, NvrSwapForm, OperatorSiteForm, ReasonAddForm, SiteForm, UserAddForm
-from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, NvrRecord, OfflineReason, RecordingStatus, Site, UserActivity, UserSecurity
+from .models import REVIEW_DAY_CHOICES, AuditLog, ChannelPoll, HddSmart, HddTest, NvrRecord, OfflineReason, RecordingStatus, Site, UserActivity, UserSecurity
 from .networks import approved_networks
 from .roles import (ADMIN, RANK, ROLES, admin_required, is_admin, operator_required, role_of, set_role,
                     viewer_required)
@@ -163,7 +163,7 @@ def recording_page(request):
         f = "semua"
     q = request.GET.get("q", "").strip().lower()
     if f != "semua":
-        rows = [r for r in rows if r["key"] == f]
+        rows = [r for r in rows if f in r["keys"]]
     if q:
         rows = [r for r in rows if q in r["site"].name.lower() or q in r["site"].site_id.lower()
                 or q == str(r["site"].router_number)]
@@ -171,6 +171,63 @@ def recording_page(request):
         "nav": "sites", "rows": rows, "f": f, "q": q,
         "filters": [(k, label, counts[k]) for k, label in rekaman.FILTERS],
     })
+
+
+def _hdd_site(pk):
+    return get_object_or_404(Site, pk=pk, closed_on__isnull=True, channel_check=True)
+
+
+@operator_required
+def site_hdd(request, pk):
+    """Detail hardisk satu site: persentase kesehatan, data S.M.A.R.T., dan tes hardisk."""
+    site = _hdd_site(pk)
+    rec = RecordingStatus.objects.filter(site=site).first()
+    row = HddSmart.objects.filter(site=site).first()
+    has_data = bool(row and row.read_at)
+    tests = list(site.hdd_tests.select_related("user")[:10])
+    disk = rec.hdds[0] if rec and rec.hdds else {}
+    return render(request, "monitoring/site_hdd.html", {
+        "nav": "sites", "site": site, "rec": rec, "row": row, "has_data": has_data,
+        "stale": has_data and timezone.now() - row.read_at > smart.FRESH_FOR,
+        "enabled": smart.enabled(site),
+        "health": smart.health(row, rec.hdd_state if rec else "") if has_data else None,
+        "attributes": smart.attribute_rows(row) if has_data else [],
+        "sectors": smart.count(row.attributes, smart.REALLOCATED) if has_data else None,
+        "growth": smart.sector_growth(site, row),
+        "size": rekaman.size_text(disk.get("capacity_mb")), "free": rekaman.size_text(disk.get("free_mb")),
+        "tests": tests, "running": next((t for t in tests if t.status == HddTest.RUNNING), None),
+        "last_test": next((t for t in tests if t.status != HddTest.RUNNING), None),
+        "can_read": bool(site.probe_target and smart.hdd_id(site)),
+    })
+
+
+@require_POST
+@operator_required
+def site_hdd_refresh(request, pk):
+    site = _hdd_site(pk)
+    ok, text = smart.refresh(site, channels.credentials())
+    (messages.success if ok else messages.error)(request, f"{site}: {text}")
+    return redirect("site_hdd", pk=site.pk)
+
+
+@require_POST
+@admin_required
+@sensitive_post_parameters("password")
+def site_hdd_test(request, pk):
+    """Mulai tes hardisk (Admin). Username/password admin NVR hanya dipakai sekali di memori, tidak disimpan."""
+    site = _hdd_site(pk)
+    username = (request.POST.get("username") or "").strip()[:32]
+    password = request.POST.get("password", "")
+    kind = request.POST.get("kind", "")
+    if kind not in dict(HddTest.KINDS):
+        ok, text = False, "Pilih jenis tes."
+    elif not username or not password:
+        ok, text = False, "Isi username dan password NVR."
+    else:
+        ok, text = smart.start_test(site, request.user, username, password, kind)
+    del password
+    (messages.success if ok else messages.error)(request, f"{site}: {text}")
+    return redirect("site_hdd", pk=site.pk)
 
 
 def _hik_url(site):

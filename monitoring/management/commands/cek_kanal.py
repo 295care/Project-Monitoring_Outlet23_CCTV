@@ -25,7 +25,7 @@ Setelah itu notifikasi Telegram kamera mati/pulih dikirim ke grup tim CMS23 jika
 
 from django.core.management.base import BaseCommand, CommandError
 
-from monitoring import autofill, channels, kamera_terakhir, notify, rekaman
+from monitoring import autofill, channels, kamera_terakhir, notify, rekaman, smart
 from monitoring.models import Site
 
 
@@ -79,6 +79,7 @@ class Command(BaseCommand):
         if not o["isi_sekarang"]:
             self._check(creds, o["quiet"])
             self._recording(creds, o["quiet"])
+            self._smart(creds, o["quiet"])
             self._snapshots(creds, o["quiet"])
         for site, fill in autofill.run(creds, force=o["isi_sekarang"]):
             if not o["quiet"] or fill.state == fill.DONE:
@@ -95,6 +96,16 @@ class Command(BaseCommand):
             return
         if n and not quiet:
             self.stdout.write(f"Status hardisk dan rekaman dibaca: {n} site")
+
+    def _smart(self, creds, quiet):
+        """Detail hardisk S.M.A.R.T. (tiap 6 jam, hanya site yang diaktifkan dengan cek_rekaman --smart)."""
+        try:
+            n = smart.check_all(creds)
+        except Exception as e:  # pelengkap, tidak boleh menggagalkan cek kanal
+            self.stderr.write(f"Detail hardisk error: {e}")
+            return
+        if n and not quiet:
+            self.stdout.write(f"Detail hardisk dibaca: {n} site")
 
     def _snapshots(self, creds, quiet):
         """Gambar terakhir tiap kamera hidup (tiap ~10 menit), untuk ditampilkan saat kamera mati."""

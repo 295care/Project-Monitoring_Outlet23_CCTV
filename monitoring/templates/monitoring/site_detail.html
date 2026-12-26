@@ -44,7 +44,7 @@
       <h3 class="cap" style="margin:14px 0 4px">Riwayat hardisk bermasalah</h3>
       <ul class="list small">{% for e in hdd_events %}<li><span>{{ e.get_state_display }}</span><span class="m {% if e.ended_at %}muted{% else %}crit{% endif %}">{{ e.started_at|date:"d M H.i" }} → {% if e.ended_at %}{{ e.ended_at|date:"d M H.i" }}{% else %}sekarang{% endif %}</span></li>{% endfor %}</ul>
       {% endif %}
-      <p class="tiny" style="margin:8px 0 0"><a href="{% url 'recording_page' %}">Lihat semua site →</a></p>
+      <p class="tiny" style="margin:8px 0 0">{% if not site.is_archived %}<a href="{% url 'site_hdd' site.pk %}">Detail dan tes hardisk →</a> · {% endif %}<a href="{% url 'recording_page' %}">Lihat semua site →</a></p>
     </div>
     {% endif %}
     {% if user_is_admin and site.channel_check %}

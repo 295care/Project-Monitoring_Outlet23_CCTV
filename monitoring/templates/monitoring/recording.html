@@ -1,0 +1,55 @@
+{% extends "monitoring/base.html" %}
+{% block title %}Hardisk & Rekaman{% endblock %}
+{% block content %}
+<div class="topline">
+  <div>
+    <p class="small"><a href="{% url 'site_list' %}">← Kelola Site</a></p>
+    <h1>Hardisk &amp; Rekaman</h1>
+    <p class="sub">Kondisi hardisk NVR dan kamera yang tidak merekam di semua site. Dibaca otomatis dari NVR, tanpa mengubah pengaturan NVR.</p>
+  </div>
+</div>
+
+<div class="toolbar" style="justify-content:space-between">
+  <div class="seg" role="tablist" aria-label="Filter hardisk dan rekaman">
+    {% for k, label, n in filters %}
+    <a role="tab" href="?f={{ k }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" aria-selected="{% if f == k %}true{% else %}false{% endif %}" class="{% if f == k %}on{% endif %}">{{ label }} · <span class="m">{{ n }}</span></a>
+    {% endfor %}
+  </div>
+  <form method="get" class="search" role="search" style="max-width:360px">
+    <input type="hidden" name="f" value="{{ f }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Cari outlet, router, atau ID site" aria-label="Cari outlet, router, atau ID site">
+  </form>
+</div>
+
+<div class="tablewrap">
+  <table class="t">
+    <thead><tr>
+      <th scope="col">Router</th><th scope="col">Outlet</th><th scope="col">Web NVR</th><th scope="col">Hardisk</th>
+      <th scope="col">Kapasitas</th><th scope="col">Merekam</th><th scope="col">Kamera yang tidak merekam</th>
+      <th scope="col">Sejak</th><th scope="col">Dicek</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="m">{{ r.site.router_number }}</td>
+        <th scope="row"><a class="site-link" href="{% url 'site_detail' r.site.pk %}?dari=sites{% if r.s %}#hardisk{% endif %}">{{ r.site.name|default:"(tanpa nama)" }}</a><div class="tiny muted m">{{ r.site.site_id }}</div></th>
+        <td>{% if r.nvr == "online" %}<span class="st-on">ONLINE</span>{% elif r.nvr == "offline" %}<span class="st-off">OFFLINE</span>{% elif r.nvr == "inactive" %}<span class="st-ina">NONAKTIF</span>{% else %}<span class="st-unk">BELUM TERVERIFIKASI</span>{% endif %}</td>
+        {% if r.text %}
+        <td colspan="5"><span class="small muted">{{ r.text }}</span></td>
+        {% else %}
+        <td>{% if r.s.hdd_bad %}<span class="st-hdd">{{ r.s.hdd_label|upper }}</span>{% elif r.s.hdd_ok %}<span class="st-on">NORMAL</span>{% else %}<span class="small muted">{{ r.s.hdd_label }}</span>{% endif %}</td>
+        <td class="m small">{{ r.s.capacity|default:"—" }}</td>
+        <td class="m {% if r.s.known and r.s.ok == 0 %}crit{% elif r.s.bad %}warn{% endif %}">{% if r.s.known %}{{ r.s.ok }}/{{ r.s.total }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="small">{% if r.s.reasons %}{{ r.s.reasons|join:" · " }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="m small">{% if r.s.since %}{{ r.s.since|date:"d M H.i" }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        {% endif %}
+        <td class="m small">{% if r.s %}{{ r.s.checked_at|date:"d M H.i" }}{% else %}<span class="faint">—</span>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="9" class="empty">Tidak ada site yang cocok.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="tiny muted">"Jadwal belum diatur" berarti kameranya hidup, tetapi jadwal rekam kanal itu kosong atau dimatikan di NVR. Hardisk dicek tiap 5 menit, rekaman tiap 15 menit. Kamera yang mati dihitung tidak merekam, tetapi masalahnya tampil di Kamera bermasalah.</p>
+{% endblock %}

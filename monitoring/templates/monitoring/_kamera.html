@@ -35,14 +35,18 @@
     {% endif %}
   </div>
   {% endif %}
+  {% if rec_on and rec.problem %}
+  <div class="recsum{% if rec.hdd_bad %} hdd{% endif %}" role="status">{% if rec.hdd_bad %}<b>Hardisk NVR {{ rec.hdd_label|lower }}.</b> {% endif %}{% if rec.known %}<b>{{ rec.ok }} dari {{ rec.total }} kamera merekam.</b> {% endif %}{{ rec.reasons|join:" · " }}</div>
+  {% endif %}
   {% if chan_rows or chan_empty %}
   <div class="chan-grid">
     {% for r in chan_rows %}
-    <div class="cam {% if r.nvr_down %}down nvr-down{% elif r.online %}ok{% else %}down{% endif %}">
+    <div class="cam {% if r.nvr_down %}down nvr-down{% elif r.online %}ok{% else %}down{% endif %}{% if r.rec.problem %} norec{% endif %}">
       {% if r.online and not r.nvr_down %}<div class="snap"><img data-snap="{% url 'site_channel_snapshot' site.pk r.channel %}"{% if site.live_port is not None %} data-live="s{{ site.pk }}c{{ r.channel }}" data-live-mode="{% if site.live_port %}video{% else %}web{% endif %}"{% endif %} alt="Cuplikan CH{{ r.channel }} {{ r.label }}">{% if site.live_port is not None %}<video class="snap-video" muted playsinline hidden></video><span class="snap-live-badge" hidden></span><button type="button" class="snap-live-btn" aria-label="Live CH{{ r.channel }}" title="Putar/hentikan live di thumbnail">▶</button>{% endif %}<span class="snap-msg">Memuat foto…</span>{% if r.past_clip_url %}<video class="clip-video" controls muted playsinline hidden></video>{% endif %}</div>
       {% else %}<div class="snap off{% if r.last_at %} last{% endif %}">{% if r.last_at %}<img class="snap-last" src="{% url 'site_channel_last' site.pk r.channel %}?t={{ r.last_at|date:'U' }}" alt="Gambar terakhir CH{{ r.channel }} {{ r.label }} sebelum mati" loading="lazy"><span class="snap-last-badge" title="Diambil otomatis saat kamera masih hidup">Gambar terakhir · {{ r.last_at|date:"d M H.i" }} WIB</span>{% else %}<span class="snap-msg">{% if r.nvr_down %}NVR offline{% else %}Tidak ada video{% endif %}{% if r.clip_url %}<br><span class="tiny">Gambar terakhir belum tersimpan</span>{% endif %}</span>{% endif %}{% if r.clip_url %}<video class="clip-video" controls muted playsinline hidden></video>{% endif %}</div>{% endif %}
       <div class="t"><b class="m">CH{{ r.channel }}</b><span title="{% if r.alias %}Nama di CMS · di NVR: {{ r.name|default:'—' }}{% else %}Nama dari NVR{% endif %}">{{ r.label|default:"—" }}</span></div>
-      <div class="s">{% if r.nvr_down %}NVR tidak bisa dihubungi sejak {{ nvr_outage.started_at|date:"d M H.i" }}{% elif r.online %}Normal{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
+      {% if r.rec %}<div class="recline {{ r.rec.cls }}"><i></i>{{ r.rec.title }}{% if r.rec.note %}<small>{{ r.rec.note }}</small>{% endif %}</div>{% endif %}
+      <div class="s">{% if r.nvr_down %}NVR tidak bisa dihubungi sejak {{ nvr_outage.started_at|date:"d M H.i" }}{% elif r.online %}{% if r.rec %}Kamera terhubung{% else %}Normal{% endif %}{% else %}{{ r.detail|default:"Tidak terhubung" }} sejak {{ r.since|date:"d M H.i" }}{% endif %}</div>
       <div class="tiny faint m">{{ r.camera_ip|default:"" }}{% if r.protocol %} · {{ r.protocol }}{% endif %}</div>
       {% if r.clip_url %}<div class="clip-row"><button type="button" class="btn small clip-btn" data-clip="{{ r.clip_url }}">▶ Putar 30 detik terakhir</button><span class="tiny muted clip-msg" aria-live="polite"></span></div>
       {% elif r.past_clip_url %}<div class="clip-row"><button type="button" class="btn small clip-btn" data-clip="{{ r.past_clip_url }}" title="Rekaman sebelum NVR offline {{ past_outage.started_at|date:'d M H.i' }}">▶ 30 detik sebelum NVR offline {{ past_outage.started_at|date:"d M H.i" }}</button><span class="tiny muted clip-msg" aria-live="polite"></span></div>{% endif %}

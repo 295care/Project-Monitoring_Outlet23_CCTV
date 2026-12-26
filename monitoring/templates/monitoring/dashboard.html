@@ -45,6 +45,11 @@
     <span class="lbl">KAMERA BERMASALAH</span>
     <span class="num camn m" id="n-cam">–</span>
   </button>
+  <button type="button" class="card camcard" id="card-rec" title="NVR online, tetapi hardisk bermasalah atau ada kamera yang tidak merekam" data-filter="rec" aria-pressed="false">
+    <span class="lbl">REKAMAN BERMASALAH</span>
+    <span class="num camn m" id="n-rec">–</span>
+    <span class="note" id="rec-note" hidden></span>
+  </button>
   <button type="button" class="card" id="card-unknown" title="Tidak ada data, data kedaluwarsa, atau pengecekan gagal" data-filter="unknown" aria-pressed="false">
     <span class="lbl">BELUM TERVERIFIKASI</span>
     <span class="num unk m" id="n-unknown">–</span>
@@ -81,6 +86,7 @@
         <button type="button" data-tab="known" aria-pressed="false">Diketahui <b class="m" data-count="known">–</b></button>
         <button type="button" data-tab="online" aria-pressed="false">Online <b class="m" data-count="online">–</b></button>
         <button type="button" data-tab="cam" aria-pressed="false">Kamera bermasalah <b class="m" data-count="cam">–</b></button>
+        <button type="button" data-tab="rec" aria-pressed="false">Rekaman bermasalah <b class="m" data-count="rec">–</b></button>
         <button type="button" data-tab="unknown" aria-pressed="false">Belum terverifikasi <b class="m" data-count="unknown">–</b></button>
         <button type="button" data-tab="needs_check" aria-pressed="false">Perlu dicek <b class="m" data-count="needs_check">–</b></button>
         <button type="button" data-tab="not_installed" aria-pressed="false">Belum terpasang <b class="m" data-count="not_installed">–</b></button>
@@ -111,7 +117,7 @@
             <th scope="col" data-sort="router">Router</th>
             <th scope="col" style="width:14%" data-sort="status">Status</th>
             <th scope="col">Catatan</th>
-            <th scope="col" data-sort="cams">Kamera</th>
+            <th scope="col" data-sort="cams">Kamera &amp; rekaman</th>
             <th scope="col">SN NVR</th>
             <th scope="col" data-sort="duration">Sejak</th>
             <th scope="col" data-sort="duration">Durasi</th>

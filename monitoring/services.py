@@ -5,7 +5,7 @@ from collections import Counter
 from django.conf import settings
 from django.utils import timezone
 
-from . import autofill, channels, install, quality
+from . import autofill, channels, install, quality, rekaman
 from . import status as st
 from .models import AuditLog, CameraFill, Maintenance, NvrRecord, OfflineNote, OfflineReason, Site
 
@@ -142,6 +142,8 @@ def dashboard_payload(now=None, user=None):
     incomplete = set(autofill.incomplete_sites(Site.objects.filter(pk__in=[s.pk for s in sites])).values_list("pk", flat=True))
     fills = {f.site_id: f for f in CameraFill.objects.filter(site_id__in=incomplete)}
 
+    recs = rekaman.summaries(sites, now)
+
     rows = []
     counts = Counter()
     for site in sites:
@@ -153,6 +155,11 @@ def dashboard_payload(now=None, user=None):
         cam_issue = channels.camera_issue(chan)
         if cam_issue:
             counts["cam"] += 1
+        # Rekaman bermasalah: NVR online, tetapi hardisk bermasalah atau ada kamera yang tidak merekam.
+        rec = rekaman.dashboard_dict(recs.get(site.pk)) if status == st.ONLINE else None
+        if rec and rec["problem"]:
+            counts["rec"] += 1
+            counts["rec_hdd" if rec["hdd_bad"] else "rec_cam"] += 1
         rows.append({
             "pk": site.pk,
             "site_id": site.site_id,
@@ -177,6 +184,7 @@ def dashboard_payload(now=None, user=None):
             "chan": chan,
             # Kamera bermasalah: NVR online, tetapi ada kamera terpakai yang mati.
             "cam_issue": cam_issue,
+            "rec": rec,
             "fill": ({"label": autofill.short_state(fills.get(site.pk)), "text": autofill.state_text(fills.get(site.pk), site)}
                      if status == st.ONLINE and site.pk in incomplete else None),
         })
@@ -233,6 +241,7 @@ def dashboard_payload(now=None, user=None):
             "unknown": counts[st.UNKNOWN], "inactive": counts[st.INACTIVE],
             "not_installed": counts[install.NOT_INSTALLED], "needs_check": counts[install.NEEDS_CHECK],
             "cam": counts["cam"],
+            "rec": counts["rec"], "rec_hdd": counts["rec_hdd"], "rec_cam": counts["rec_cam"],
             "total": active_total, "online_pct": pct,
             "check": len(issues), "check_red": sum(1 for lst in issues.values() if quality.top_level(lst) == quality.RED),
         },

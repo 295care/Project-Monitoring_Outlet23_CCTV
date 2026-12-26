@@ -621,6 +621,17 @@ a.fill-badge:hover { background: rgba(240,180,41,.12); }
 .wall-sec { font-size: 18px; font-weight: 600; letter-spacing: .1em; color: #ffd166; margin: 22px 0 4px; }
 table.w.camw td, table.w.camw tbody th { color: #ffe7a6; }
 .w .cam-ch { font-size: 18px; color: #f5d78e; }
+/* Hardisk dan status rekam */
+.st-hdd { display: inline-block; background: var(--red); color: #fff; border-radius: 3px; padding: 2px 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+.rk { display: grid; gap: 2px; font-size: 12px; margin-top: 6px; }
+.rk .g { color: var(--green); } .rk .a { color: var(--amber); } .rk .r { color: var(--red-text); font-weight: 600; }
+.recline { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--line-2); }
+.recline i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.recline.g { color: var(--green); } .recline.a { color: var(--amber); } .recline.r { color: var(--red-text); } .recline.n { color: var(--muted); }
+.recline small { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: auto; text-align: right; }
+.cam.norec { border-color: #f0b429; background: #1d1707; }
+.recsum { background: #2e2408; border: 1px solid #f0b429; color: #f5d78e; border-radius: 4px; padding: 9px 12px; font-size: 13px; margin-top: 10px; }
+.recsum.hdd { background: #2a0d10; border-color: var(--red-hi); color: #ffb3b8; }
 /* Riwayat kamera */
 .cam-down { color: #ffd166; font-weight: 600; }
 
@@ -766,6 +777,9 @@ html[data-theme="light"] .chan .bar i.d { background: var(--red); border-color: 
 html[data-theme="light"] .chan .bar i.e { background: transparent; border-color: var(--line-2); }
 html[data-theme="light"] .cam { background: #fff; }
 html[data-theme="light"] .cam.down { background: #fdeef0; }
+html[data-theme="light"] .cam.norec { background: #fffaf0; border-color: #e0a520; }
+html[data-theme="light"] .recsum { background: #fff6dc; border-color: #e0a520; color: #7a5200; }
+html[data-theme="light"] .recsum.hdd { background: #fdeced; border-color: #f3b9bd; color: #8f1c13; }
 html[data-theme="light"] .cam.down .s, html[data-theme="light"] .snap.off .snap-msg { color: #b42318; }
 html[data-theme="light"] .snap { background: #e9edf2; }
 html[data-theme="light"] .snap.off { background: repeating-linear-gradient(135deg, #fdecee 0 8px, #fbe1e4 8px 16px); }

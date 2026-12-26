@@ -126,6 +126,7 @@ DJANGO_DEBUG=1 python manage.py test
 | `/` | Dashboard: kartu Offline / Online / Kamera bermasalah / Belum terverifikasi (bisa diklik untuk filter), pencarian outlet, router, SN, atau IP, tabel atau ubin, panel Baru Pulih dan Kanal NVR Hampir Penuh, refresh otomatis | Semua |
 | `/tv/` | Mode layar TV: huruf besar, hanya gangguan (NVR offline dan kamera bermasalah) | Semua |
 | `/sites/` | Kelola Site: tab Aktif dan Arsip, temuan yang perlu dicek, audit log | Operator, Admin |
+| `/sites/hardisk-rekaman/` | Hardisk & Rekaman: kondisi hardisk NVR dan kamera yang tidak merekam di semua site | Operator, Admin |
 | `/sites/tambah/` | Formulir Tambah Site | Admin |
 | `/sites/<id>/` | Detail NVR, riwayat SN, riwayat catatan offline, Ganti NVR, Tutup permanen (Admin) | Operator, Admin |
 | `/history/` | History site: jumlah dan durasi offline per site, jumlah maintenance, per hari/minggu/bulan, site paling sering dan paling lama offline, Export CSV | Semua |
@@ -246,6 +247,31 @@ Supaya teknisi tahu titik mana yang mati:
   sebagai kamera mati dan tidak memicu notifikasi kamera.
   Akun monitor di NVR perlu izin **Remote Playback**; `sudo outlet23-akun-monitor` sekarang menyalakannya
   bersama Live View (jalankan ulang sekali untuk NVR yang akunnya sudah ada).
+
+## Hardisk NVR dan status rekam kamera
+
+Untuk site yang diaktifkan, `cek_kanal` juga membaca kondisi hardisk (tiap 5 menit) dan status rekam tiap
+kamera (tiap 15 menit). Baca-saja, pengaturan NVR tidak diubah. Kode: `monitoring/rekaman.py`.
+
+- **Merekam** hanya ditulis kalau ada rekaman 30 menit terakhir di NVR (pencarian rekaman), bukan dari jadwal saja.
+- **Tidak merekam** disertai penyebabnya: jadwal belum diatur, hardisk bermasalah, kamera mati, atau
+  "jadwal ada, rekaman tidak ada".
+- Kanal yang merekam saat ada gerakan/kejadian, atau sedang di luar jam jadwal, tampil "Siap merekam".
+- Yang tidak bisa dibaca (izin akun monitor, firmware) tampil "Belum bisa dicek", tidak dihitung normal.
+- Hardisk bermasalah dicatat setelah terbaca dua kali berturut-turut dan masuk riwayat di detail site.
+- NVR dengan dua hardisk: kalau satu hardisk hilang sama sekali dari daftar NVR dan satunya normal, tetap
+  tampil Normal (lihat jumlah HDD di detail site).
+- Tampil di dashboard (kartu dan tab *Rekaman bermasalah*), detail site, halaman kamera, dan
+  **Kelola Site → Hardisk & Rekaman** (Operator, Admin).
+
+Diaktifkan bertahap dari VPS (skrip `deploy/outlet23-rekaman`):
+
+```bash
+sudo bash /srv/outlet23/deploy/outlet23-rekaman 12                # uji satu NVR, hanya ditampilkan
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan 12     # tampilkan router 12 di website
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --aktifkan semua  # semua site, termasuk site baru nanti
+sudo bash /srv/outlet23/deploy/outlet23-rekaman --matikan
+```
 
 ## Backup database
 

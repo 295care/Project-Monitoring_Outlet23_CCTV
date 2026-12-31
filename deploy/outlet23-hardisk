@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Baca kesehatan hardisk semua NVR otomatis tiap hari. NVR hanya memberi data ini ke akun admin, jadi
+# password admin NVR disimpan di server ini: /etc/outlet23/nvr-admin.json, hanya bisa dibaca root.
+#   sudo bash /srv/outlet23/deploy/outlet23-hardisk              # simpan password dan aktifkan
+#   sudo bash /srv/outlet23/deploy/outlet23-hardisk --beda 19    # router 19 password admin-nya berbeda
+#   sudo bash /srv/outlet23/deploy/outlet23-hardisk --status
+#   sudo bash /srv/outlet23/deploy/outlet23-hardisk --hapus      # berhenti dan hapus password dari server
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo bash $0 $*"; exit 1; }
+FILE=/etc/outlet23/nvr-admin.json
+APP=/srv/outlet23
+BEDA=()
+case "${1:-}" in
+    "") ;;
+    --beda)
+        shift
+        [ $# -gt 0 ] || { echo "Tulis nomor routernya, misalnya: --beda 19"; exit 1; }
+        for r in "$@"; do
+            [[ "$r" =~ ^[0-9]+$ ]] || { echo "Nomor router tidak valid: $r"; exit 1; }
+            BEDA+=("$r")
+        done ;;
+    --status)
+        [ -f "$FILE" ] && echo "Password admin NVR: tersimpan" || echo "Password admin NVR: belum disimpan"
+        systemctl list-timers outlet23-hardisk.timer --no-pager || true
+        journalctl -u outlet23-hardisk -n 30 --no-pager || true
+        exit 0 ;;
+    --hapus)
+        systemctl disable --now outlet23-hardisk.timer >/dev/null 2>&1 || true
+        systemctl stop outlet23-hardisk.service >/dev/null 2>&1 || true
+        rm -f -- "$FILE"
+        echo "Pembacaan harian berhenti dan password admin NVR dihapus dari server ini."
+        exit 0 ;;
+    *) echo "Pilihan tidak dikenal: $1 (lihat bagian atas file $0)"; exit 1 ;;
+esac
+VER="$(systemctl --version | awk 'NR==1 {print $2}')"
+[ "${VER%%[!0-9]*}" -ge 247 ] || { echo "systemd $VER terlalu lama (perlu 247 ke atas). Tidak ada yang disimpan."; exit 1; }
+
+# Diketik di Python supaya tanda baca apa pun di password aman, dan tidak pernah tampil di daftar proses.
+python3 - "$FILE" ${BEDA[@]+"${BEDA[@]}"} <<'PY'
+import getpass, json, os, sys, time
+
+path, routers = sys.argv[1], sys.argv[2:]
+
+
+def ask(label):
+    first = getpass.getpass(f"Password {label} (tidak tampil saat diketik): ")
+    if not first:
+        sys.exit("Password kosong, dibatalkan. Tidak ada yang disimpan.")
+    if getpass.getpass("Ketik ulang: ") != first:
+        sys.exit("Password tidak sama, dibatalkan. Tidak ada yang disimpan.")
+    return first
+
+
+data = {"user": "admin", "password": ask("admin NVR (umum)"),
+        "routers": {r: ask(f"admin NVR khusus router {r}") for r in routers}, "saved_at": time.time()}
+tmp = path + ".baru"
+if os.path.exists(tmp):
+    os.remove(tmp)
+with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+    json.dump(data, f)
+os.replace(tmp, path)
+PY
+echo "Password tersimpan di $FILE (hanya bisa dibaca root)."
+install -m 644 "$APP/deploy/outlet23-hardisk.service" "$APP/deploy/outlet23-hardisk.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now outlet23-hardisk.timer >/dev/null 2>&1
+echo "Membaca NVR yang belum terbaca hari ini, bisa beberapa menit..."
+SEJAK="$(date '+%Y-%m-%d %H:%M:%S')"
+systemctl start outlet23-hardisk.service || echo "Pembacaan pertama gagal, lihat pesan di bawah."
+journalctl -u outlet23-hardisk --since "$SEJAK" --no-pager -o cat | grep -v "^Starting\|^Finished\|Deactivated" || true
+echo "Pembacaan harian aktif. Lihat hasilnya kapan saja: sudo bash $APP/deploy/outlet23-hardisk --status"

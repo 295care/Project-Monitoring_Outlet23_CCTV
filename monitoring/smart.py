@@ -2,7 +2,8 @@
 Detail hardisk NVR (S.M.A.R.T.), perkiraan persentase kesehatan, dan tes hardisk.
 
 NVR hanya memberi data ini ke akun yang boleh mengubah pengaturan (akun monitor dijawab "lowPrivilege"), jadi
-semuanya memakai akun admin NVR. Password diketik tiap kali, hanya dipakai di memori, tidak disimpan:
+semuanya memakai akun admin NVR. Password yang diketik di website atau di perintah hanya dipakai di memori.
+Pembacaan harian (deploy/outlet23-hardisk) memakai password yang disimpan di VPS, hanya terbaca root:
   GET /ISAPI/ContentMgmt/Storage/hdd/<id>/SMARTTest/status  -> data S.M.A.R.T. (baca-saja). Semua site sekaligus
       lewat perintah cek_rekaman --smart, atau satu site lewat tombol "Baca ulang sekarang" (Admin).
   PUT /ISAPI/ContentMgmt/Storage/hdd/<id>/SMARTTest/start   -> tes singkat atau lengkap, tombol "Mulai tes
@@ -314,6 +315,27 @@ def refresh(site, user, username, password, now=None):
         return _rejected(site, user, username, "Baca detail hardisk")
     row = save(site, res, now)
     return (True, "Data hardisk dibaca ulang.") if row.state == S.OK else (False, f"{row.get_state_display()}.")
+
+
+def due_today(site, now=None, password_at=0):
+    """Nomor hardisk kalau site ini perlu dibaca di pembacaan harian, selain itu "".
+
+    password_at: kapan password di server disimpan (detik epoch).
+    """
+    now = now or timezone.now()
+    poll = getattr(site, "channel_poll", None)
+    if not poll or not poll.ok or now - poll.checked_at > channels.FRESH_FOR:
+        return ""   # NVR offline: dicoba lagi jam berikutnya
+    row = getattr(site, "smart", None)
+    today = timezone.localdate(now)
+    if row and row.read_at and timezone.localdate(row.read_at) >= today:
+        return ""
+    # Hanya koneksi putus yang boleh diulang di hari yang sama. Password ditolak cukup sekali sehari
+    # supaya NVR tidak mengunci akun admin, kecuali passwordnya baru saja diganti.
+    new_password = row and row.state == S.REJECTED and row.tried_at.timestamp() < password_at
+    if row and row.state not in (S.OK, S.FAILED) and timezone.localdate(row.tried_at) >= today and not new_password:
+        return ""
+    return _login(site, now)[0]
 
 
 def _start_xml(kind):

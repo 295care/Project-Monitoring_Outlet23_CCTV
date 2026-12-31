@@ -847,12 +847,14 @@ class HddSmart(models.Model):
     """Data S.M.A.R.T. hardisk NVR yang terakhir terbaca (lihat smart.py)."""
 
     OK, NO_ACCESS, UNSUPPORTED, UNKNOWN, FAILED = "ok", "no_access", "unsupported", "unknown", "failed"
+    REJECTED = "rejected"
     STATES = [
         (OK, "Terbaca"),
         (NO_ACCESS, "Akun yang dipakai tidak punya izin membaca detail hardisk di NVR ini"),
         (UNSUPPORTED, "NVR ini tidak menyediakan detail hardisk"),
         (UNKNOWN, "NVR tidak memberi data detail hardisk yang bisa dibaca"),
         (FAILED, "NVR tidak bisa dihubungi saat membaca detail hardisk"),
+        (REJECTED, "Password admin yang tersimpan di server ditolak NVR ini"),
     ]
 
     site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="smart")

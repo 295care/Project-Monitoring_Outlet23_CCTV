@@ -145,6 +145,7 @@ Data asli dan Prometheus disambungkan di tahap berikutnya.
 |---|---|
 | Ambil update terbaru dari GitHub | `outlet23-update` |
 | Atur / uji notifikasi Telegram kamera mati | `sudo outlet23-telegram` / `sudo outlet23-telegram --uji` |
+| Baca kesehatan hardisk otomatis tiap hari / berhenti | `sudo bash /srv/outlet23/deploy/outlet23-hardisk` / tambahkan `--hapus` |
 | Backup database sekarang / lihat daftar | `sudo outlet23-backup` / `sudo outlet23-backup --daftar` |
 | Cek layanan jalan atau tidak | `systemctl status outlet23` |
 | Lihat log aplikasi | `journalctl -u outlet23 -n 100 --no-pager` |

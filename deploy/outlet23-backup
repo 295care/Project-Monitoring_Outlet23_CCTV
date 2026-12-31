@@ -181,10 +181,11 @@ restore() {
     [ "$answer" = PULIHKAN ] || die "Dibatalkan. Database tidak diubah."
     old="${DB}_sebelum_$(date +%Y%m%d_%H%M%S)"
     say "Menghentikan dashboard"
-    for u in outlet23.service outlet23-catat.timer outlet23-kanal.timer; do
+    for u in outlet23.service outlet23-catat.timer outlet23-kanal.timer outlet23-hardisk.timer; do
         if systemctl is-active --quiet "$u"; then UNITS+=("$u"); fi
     done
     systemctl stop outlet23-catat.timer outlet23-kanal.timer outlet23-catat.service outlet23-kanal.service outlet23.service 2>/dev/null || true
+    systemctl stop outlet23-hardisk.timer outlet23-hardisk.service 2>/dev/null || true
     # Sesi login lama dibuang supaya sesi yang dicuri tidak ikut hidup lagi.
     as_app psql -Xqd "${DB}_pulih" -v ON_ERROR_STOP=1 -c 'DELETE FROM django_session'
     as_postgres psql -XqAt -d postgres -v ON_ERROR_STOP=1 \

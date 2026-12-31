@@ -17,9 +17,15 @@ perintah berjalan, tidak disimpan. Baca-saja:
     cek_rekaman 12 13 --smart           # site tertentu
     cek_rekaman --smart --beda 19       # router 19 password admin-nya berbeda, ditanya terpisah
     cek_rekaman 12 --smart --mentah     # sekalian jawaban asli NVR
+
+cek_rekaman --smart --harian dijalankan tiap jam oleh outlet23-hardisk.timer (lihat deploy/outlet23-hardisk): membaca
+site online yang hari ini belum terbaca, dengan password admin yang disimpan di VPS.
 """
 
 import getpass
+import json
+import os
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 from django.core.management.base import BaseCommand, CommandError
@@ -42,6 +48,7 @@ class Command(BaseCommand):
         parser.add_argument("--smart", action="store_true", help="Baca detail hardisk (butuh password admin NVR).")
         parser.add_argument("--beda", nargs="+", type=int, default=[], metavar="ROUTER",
                             help="Dengan --smart: router dengan password admin berbeda (ditanya terpisah).")
+        parser.add_argument("--harian", action="store_true", help="Dipakai outlet23-hardisk.timer.")
         parser.add_argument("--admin", default="admin", help="Dengan --smart: nama akun admin NVR (default: admin).")
 
     def ask(self, prompt):
@@ -51,7 +58,7 @@ class Command(BaseCommand):
         if o["smart"]:
             if o["aktifkan"] or o["matikan"]:
                 raise CommandError("Detail hardisk tidak dibaca otomatis. Jalankan --smart saja untuk membacanya sekarang.")
-            return self._smart(o)
+            return self._daily() if o["harian"] else self._smart(o)
         if o["matikan"]:
             rekaman.set_scope(set())
             self.stdout.write("Pengecekan hardisk dan rekaman dimatikan.")
@@ -106,11 +113,29 @@ class Command(BaseCommand):
         if not password:
             raise CommandError("Password kosong, dibatalkan.")
         special = {r: self.ask(f"Password {o['admin']} khusus router {r}: ") for r in sorted(set(o["beda"]))}
+        self._read_all(jobs, o["admin"], password, special, raw=o["mentah"])
 
+    def _daily(self):
+        folder = os.environ.get("CREDENTIALS_DIRECTORY")
+        try:
+            saved = json.loads((Path(folder or "/") / "nvr-admin").read_text(encoding="utf-8"))
+            user, password = saved["user"], saved["password"]
+            special = {int(r): p for r, p in saved.get("routers", {}).items()}
+        except (OSError, ValueError, KeyError) as e:
+            raise CommandError(f"Password admin NVR belum disimpan ({type(e).__name__}). "
+                               "Jalankan: sudo bash /srv/outlet23/deploy/outlet23-hardisk") from None
+        sites = channels.pilot_sites().select_related("channel_poll", "smart").order_by("router_number")
+        jobs = [(s, disk) for s in sites if s.probe_target and (disk := smart.due_today(s, password_at=saved.get("saved_at", 0)))]
+        if not jobs:
+            self.stdout.write("Semua NVR yang online sudah terbaca hari ini.")
+            return
+        self._read_all(jobs, user, password, special, daily=True)
+
+    def _read_all(self, jobs, user, password, special, raw=False, daily=False):
         def read(job):
             site, disk = job
             try:
-                return smart.read_site(site.probe_target, (o["admin"], special.get(site.router_number) or password), disk)
+                return smart.read_site(site.probe_target, (user, special.get(site.router_number) or password), disk)
             except nvr_admin.AdminRejected:
                 return None
 
@@ -124,14 +149,18 @@ class Command(BaseCommand):
                     if res is None:
                         text, good = "password admin ditolak NVR", False
                         rejects += site.router_number not in special
+                        if daily:   # dicatat supaya hari ini tidak dicoba lagi
+                            smart.save(site, smart.SmartResult(HddSmart.REJECTED))
                     else:
                         rejects = 0
                         text, good = self._store(site, res)
                     ok += good
                     if not good:
                         failed.append(site.router_number)
+                    if good and daily:
+                        continue
                     self.stdout.write(f"[{done}/{len(jobs)}] {'OK   ' if good else 'GAGAL'} {site}: {text}")
-                    if o["mentah"] and res is not None:
+                    if raw and res is not None:
                         self.stdout.write(f"--- jawaban NVR ---\n{res.raw or '(kosong)'}")
                 if rejects >= STOP_AFTER_REJECTS:
                     self.stdout.write(self.style.ERROR(

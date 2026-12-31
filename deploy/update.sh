@@ -32,6 +32,12 @@ systemctl daemon-reload
 systemctl restart outlet23
 # Jadwal kamera per kanal hanya jalan jika akun monitor NVR sudah diatur.
 [ -f /etc/outlet23/nvr-monitor.env ] && systemctl enable --now outlet23-kanal.timer >/dev/null 2>&1 || true
+# Pembacaan harian kesehatan hardisk hanya jalan jika password admin NVR sudah disimpan (deploy/outlet23-hardisk).
+if [ -f /etc/outlet23/nvr-admin.json ]; then
+    install -m 644 deploy/outlet23-hardisk.service deploy/outlet23-hardisk.timer /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now outlet23-hardisk.timer >/dev/null 2>&1 || true
+fi
 # Backup database terenkripsi tiap malam; kunci hanya dibuat sekali.
 bash deploy/outlet23-backup --pasang || echo "   Backup gagal dipasang; jalankan: sudo bash /srv/outlet23/deploy/outlet23-backup --pasang"
 sleep 2

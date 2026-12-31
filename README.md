@@ -277,8 +277,20 @@ sudo bash /srv/outlet23/deploy/outlet23-rekaman --matikan
 ### Detail, kesehatan, dan tes hardisk
 
 Kode: `monitoring/smart.py`. NVR hanya memberi data S.M.A.R.T. ke akun yang boleh mengubah pengaturan, jadi akun
-`monitor` (lihat-saja) tidak bisa membacanya dan data ini tidak dibaca otomatis. Jalankan berkala, misalnya tiap
-minggu; password admin NVR diketik sekali dan tidak disimpan:
+`monitor` (lihat-saja) tidak bisa membacanya.
+
+**Otomatis tiap hari:** password admin NVR disimpan di VPS (`/etc/outlet23/nvr-admin.json`, hanya terbaca root):
+
+```bash
+sudo bash /srv/outlet23/deploy/outlet23-hardisk --beda 19   # simpan password dan aktifkan; router 19 berbeda
+sudo bash /srv/outlet23/deploy/outlet23-hardisk --status
+sudo bash /srv/outlet23/deploy/outlet23-hardisk --hapus     # berhenti dan hapus password
+```
+
+Tiap NVR dibaca sekali sehari, mulai lewat tengah malam. Yang offline dicoba lagi tiap jam begitu online. NVR yang
+menolak password hanya dicoba sekali sehari, dan pembacaan berhenti kalau 3 NVR berturut-turut menolak.
+
+**Manual** (password diketik, tidak disimpan):
 
 ```bash
 sudo bash /srv/outlet23/deploy/outlet23-rekaman --smart             # semua site

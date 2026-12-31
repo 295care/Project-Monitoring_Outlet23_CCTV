@@ -1,7 +1,10 @@
+import json
+import tempfile
 import threading
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
+from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
@@ -254,6 +257,42 @@ class SiteTests(TestCase):
         self.assertEqual(HddSmart.objects.get().state, "ok")
         with self.assertRaises(CommandError):
             self.command(aktifkan=["semua"])
+
+    def daily(self, folder=None, saved_at=0):
+        out = StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "nvr-admin").write_text(json.dumps({"user": "admin", "password": "Rahasia-99", "routers": {"19": "Lain-88"},
+                                                                "saved_at": saved_at}))
+            with mock.patch.dict("os.environ", {"CREDENTIALS_DIRECTORY": folder or tmp}):
+                call_command("cek_rekaman", smart=True, harian=True, stdout=out)
+        self.assertNotIn("Rahasia-99", out.getvalue())
+        return out.getvalue()
+
+    def test_daily_reads_once_a_day_and_retries_only_lost_connections(self):
+        failed, ok = smart.SmartResult("failed", "1"), smart.SmartResult("ok", "1", smart.parse_status(xml()))
+        with mock.patch("monitoring.smart.read_site", side_effect=[failed, ok]) as read:
+            self.assertIn("tidak bisa dihubungi", self.daily())
+            self.assertIn("Terbaca: 1 NVR", self.daily())
+            self.assertIn("sudah terbaca hari ini", self.daily())
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(read.call_args.args[1], ("admin", "Rahasia-99"))
+        Site.objects.update(router_number=19)
+        HddSmart.objects.update(read_at=self.now - timedelta(days=1), tried_at=self.now - timedelta(days=1))
+        with mock.patch("monitoring.smart.read_site", side_effect=nvr_admin.AdminRejected) as read:
+            self.daily()
+            self.daily()
+        self.assertEqual((read.call_count, read.call_args.args[1][1]), (1, "Lain-88"))   # ditolak: sekali sehari
+        row = HddSmart.objects.get()
+        self.assertEqual((row.state, smart.count(row.attributes, 5)), ("rejected", 0))   # data lama tetap ada
+        with mock.patch("monitoring.smart.read_site", side_effect=[ok]):
+            self.assertIn("Terbaca: 1 NVR", self.daily(saved_at=row.tried_at.timestamp() + 1))   # password baru disimpan
+
+    def test_daily_skips_offline_and_needs_saved_password(self):
+        channels.ChannelPoll.objects.update(ok=False)
+        with mock.patch("monitoring.smart.read_site", side_effect=AssertionError):
+            self.daily()
+        with self.assertRaises(CommandError):
+            self.daily(folder="/tidak-ada")
 
     def test_command_stops_when_password_is_wrong(self):
         for n in range(2, 7):
